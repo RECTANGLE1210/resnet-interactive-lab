@@ -32,7 +32,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.scrollTo(0, 0)
   }, [set])
   useEffect(() => {
-    const sync = () => set({ page: readHash(location.hash) })
+    const sync = () => {
+      set({ page: readHash(location.hash) })
+      window.scrollTo(0, 0)
+    }
     window.addEventListener('hashchange', sync)
     return () => window.removeEventListener('hashchange', sync)
   }, [set])

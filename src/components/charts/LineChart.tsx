@@ -4,7 +4,7 @@ import { cn } from '../layout/Panels'
 
 export function useWidth() {
   const ref = useRef<HTMLDivElement>(null)
-  const [w, setW] = useState(600)
+  const [w, setW] = useState(270)
   useEffect(() => {
     const ro = new ResizeObserver(([e]) => setW(Math.max(100, Math.floor(e.contentRect.width))))
     ro.observe(ref.current!)
@@ -17,7 +17,7 @@ export type Series = { id: string; name: string; color: string; dash?: string; y
 export function LineChart({ series, x0 = 1, x1 = 182, height = 280, log, cursor, onCursor, seps, xLabel, yLabel, yFmt = (v: number) => v.toPrecision(3), markX, zoom = [x0, x1], summary }: { series: Series[]; x0?: number; x1?: number; height?: number; log?: boolean; cursor?: number; onCursor?: (x: number) => void; seps?: number[]; xLabel?: string; yLabel?: string; yFmt?: (v: number) => string; markX?: number[]; zoom?: [number, number]; summary?: string }) {
   const [ref, W] = useWidth()
   const [hover, setHover] = useState<number | null>(null)
-  const m = { l: 56, r: 12, t: 10, b: 34 }
+  const m = { l: 68, r: 12, t: 10, b: 34 }
   const iw = W - m.l - m.r, ih = height - m.t - m.b
   const xs = (s: Series) => s.xs ?? s.ys.map((_, i) => x0 + i)
   const f = (v: number | null | undefined) => scaledValue(v, Boolean(log))
@@ -25,7 +25,7 @@ export function LineChart({ series, x0 = 1, x1 = 182, height = 280, log, cursor,
   let lo = Math.min(...all), hi = Math.max(...all)
   if (!isFinite(lo)) { lo = 0; hi = 1 }
   const pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad
-  const X = (x: number) => m.l + ((x - zoom[0]) / (zoom[1] - zoom[0])) * iw
+  const X = (x: number) => m.l + ((x - zoom[0]) / (zoom[1] - zoom[0] || 1)) * iw
   const Y = (v: number) => m.t + ih - ((v - lo) / (hi - lo)) * ih
   const ticks = Array.from({ length: 5 }, (_, i) => lo + ((hi - lo) * i) / 4)
   const xt = Array.from({ length: 6 }, (_, i) => zoom[0] + ((zoom[1] - zoom[0]) * i) / 5)
@@ -38,14 +38,14 @@ export function LineChart({ series, x0 = 1, x1 = 182, height = 280, log, cursor,
   const shown = hover ?? cursor
   return (
     <div ref={ref} className="w-full">
-      <svg width={W} height={height} role="img" aria-label={summary ?? yLabel} className="block select-none"
+      {yLabel && <p className="mb-1 text-sm font-medium text-tx2">{yLabel}</p>}
+      <svg width={W} height={height} role="img" aria-label={summary ?? yLabel} className="block max-w-full select-none"
         onMouseMove={(e) => setHover(Math.min(zoom[1], Math.max(zoom[0], at(e))))} onMouseLeave={() => setHover(null)} onClick={(e) => onCursor?.(Math.min(x1, Math.max(x0, at(e))))}>
-        {ticks.map((t, i) => (<g key={i}><line x1={m.l} x2={W - m.r} y1={m.t + ih - ((t - lo) / (hi - lo)) * ih} y2={m.t + ih - ((t - lo) / (hi - lo)) * ih} stroke="#263247" /><text x={m.l - 6} y={m.t + ih - ((t - lo) / (hi - lo)) * ih + 4} textAnchor="end" fontSize="11" fontFamily="JetBrains Mono" fill="#94a3b8">{log ? '1e' + t.toFixed(1) : yFmt(t)}</text></g>))}
-        {xt.map((t, i) => <text key={i} x={X(t)} y={height - 16} textAnchor="middle" fontSize="11" fontFamily="JetBrains Mono" fill="#94a3b8">{Number(t.toFixed(zoom[1] - zoom[0] < 3 ? 2 : 0))}</text>)}
-        {xLabel && <text x={m.l + iw / 2} y={height - 2} textAnchor="middle" fontSize="11" fill="#64748b">{xLabel}</text>}
-        {yLabel && <text transform={`translate(12 ${m.t + ih / 2}) rotate(-90)`} textAnchor="middle" fontSize="11" fill="#64748b">{yLabel}</text>}
+        {ticks.map((t, i) => (<g key={i}><line x1={m.l} x2={W - m.r} y1={m.t + ih - ((t - lo) / (hi - lo)) * ih} y2={m.t + ih - ((t - lo) / (hi - lo)) * ih} stroke="#e2e8f0" /><text x={m.l - 6} y={m.t + ih - ((t - lo) / (hi - lo)) * ih + 4} textAnchor="end" fontSize="12" fontFamily="JetBrains Mono" fill="#475569">{log ? '1e' + t.toFixed(1) : yFmt(t)}</text></g>))}
+        {xt.map((t, i) => <text key={i} x={X(t)} y={height - 16} textAnchor="middle" fontSize="12" fontFamily="JetBrains Mono" fill="#475569">{Number(t.toFixed(zoom[1] - zoom[0] < 3 ? 2 : 0))}</text>)}
+        {xLabel && <text x={m.l + iw / 2} y={height - 2} textAnchor="middle" fontSize="12" fill="#64748b">{xLabel}</text>}
         {seps?.filter((s) => s >= zoom[0] && s <= zoom[1]).map((s) => <line key={s} x1={X(s)} x2={X(s)} y1={m.t} y2={m.t + ih} stroke="#64748b" strokeDasharray="2 4" />)}
-        {markX?.filter((s) => s >= zoom[0] && s <= zoom[1]).map((s) => <g key={s}><line x1={X(s)} x2={X(s)} y1={m.t} y2={m.t + ih} stroke="#fbbf24" strokeOpacity=".5" strokeDasharray="1 3" /><text x={X(s) + 3} y={m.t + 10} fontSize="10" fill="#fbbf24" fontFamily="JetBrains Mono">lr÷10</text></g>)}
+        {markX?.filter((s) => s >= zoom[0] && s <= zoom[1]).map((s) => <g key={s}><line x1={X(s)} x2={X(s)} y1={m.t} y2={m.t + ih} stroke="#92400e" strokeOpacity=".5" strokeDasharray="1 3" /><text x={X(s) + 3} y={m.t + 10} fontSize="10" fill="#92400e" fontFamily="JetBrains Mono">lr÷10</text></g>)}
         {series.map((s) => {
           const px = xs(s)
           let d = '', pen = false
@@ -59,7 +59,7 @@ export function LineChart({ series, x0 = 1, x1 = 182, height = 280, log, cursor,
             })}
           </g>
         })}
-        {shown != null && shown >= zoom[0] && shown <= zoom[1] && <line x1={X(shown)} x2={X(shown)} y1={m.t} y2={m.t + ih} stroke="#f1f5f9" strokeOpacity=".6" />}
+        {shown != null && shown >= zoom[0] && shown <= zoom[1] && <line x1={X(shown)} x2={X(shown)} y1={m.t} y2={m.t + ih} stroke="#94a3b8" strokeOpacity=".6" />}
         {shown != null && series.map((s) => { const i = xs(s).findIndex((x) => x === shown); const point = f(s.ys[i]); return point !== null && shown >= zoom[0] && shown <= zoom[1] ? <circle key={s.id} cx={X(shown)} cy={Y(point)} r="4" fill={s.color} stroke="#0b1120" strokeWidth="2" /> : null })}
       </svg>
       {shown != null && (

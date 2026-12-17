@@ -1,4 +1,4 @@
-import { Disclosure, Formula, Insight, Panel, SectionTitle, Tensor } from '../components/layout/Panels'
+import { Disclosure, Formula, Insight, PageHead, Panel, SectionTitle, Tensor } from '../components/layout/Panels'
 import { DataState } from '../components/scientific/DataState'
 import { Refs } from '../components/scientific/References'
 import { useResource } from '../hooks/useResource'
@@ -10,7 +10,8 @@ export default function Methodology() {
     repository.getManifest(), repository.getQualityReport(), repository.getModelSummaries(),
   ]))
   return <div className="mx-auto max-w-4xl">
-    <div className="mb-6"><div className="font-mono text-xs text-skip">METHODOLOGY & REFERENCES</div><h1 className="text-4xl font-bold">Research transparency</h1><p className="mt-2 text-tx2">How the data were produced and how to interpret the measurements.</p></div>
+    <PageHead title="About ResNet Lab" sub="Four recorded training runs explore how residual connections affect optimization and image prediction. The lab reads precomputed measurements from the CIFAR-10 experiments." />
+    <a className="text-sm font-semibold text-r56 underline" href="https://github.com/RECTANGLE1210/resnet-interactive-lab">GitHub repository</a>
     <SectionTitle k="1">Research questions</SectionTitle>
     <ul className="list-disc space-y-1 pl-5 text-tx2"><li>Does greater depth cause optimization degradation in plain CNNs?</li><li>How do skip connections affect gradient behavior?</li><li>How does architecture affect local loss geometry?</li><li>How do internal channel interventions influence predictions?</li></ul>
     <DataState resource={resource} retry={retry}>{([manifest, quality, summaries]) => {
@@ -18,7 +19,8 @@ export default function Methodology() {
         ['Run', manifest.run_id],
         ['Dataset', 'CIFAR-10 · ' + manifest.input_shape.join(' × ') + ' (C × H × W)'],
         ['Split', [manifest.train_count, manifest.validation_count, manifest.test_count].map((count) => count.toLocaleString()).join(' / ') + ' train / validation / test'],
-        ['Seed', manifest.seed],
+        ['Recorded runs', manifest.models.length + ' · one per model · seed ' + manifest.seed],
+        ['Epochs per model', summaries.map((model) => MODELS[model.model].name + ' ' + model.epochs).join(' · ')],
         ['Optimizer', manifest.training.optimizer + ', momentum ' + manifest.training.momentum + ', weight decay ' + manifest.training.weight_decay],
         ['Batch size', manifest.training.batch_size], ['Learning rate', manifest.training.lr_schedule],
       ]
@@ -40,6 +42,6 @@ export default function Methodology() {
     }}</DataState>
     <SectionTitle k="5">Limitations</SectionTitle>
     <Insight tone="warn"><ul className="list-disc space-y-1 pl-5"><li>Single seed on CIFAR-10 using a training schedule adapted from the original paper.</li><li>Fixed-batch gradient snapshots and local two-dimensional loss slices.</li><li>Recorded demo images and one precomputed intervention at a time.</li><li>Offline training and inference. Feature maps show internal representations.</li></ul></Insight>
-    <SectionTitle k="6">References</SectionTitle><div className="grid gap-3 md:grid-cols-2"><Refs /></div>
+    <SectionTitle k="6">References</SectionTitle><div className="grid gap-3 md:grid-cols-2"><Refs /><a href="https://poloclub.github.io/cnn-explainer/" className="rounded-lg border border-line bg-surf p-4 hover:border-r20">CNN Explainer</a></div>
   </div>
 }

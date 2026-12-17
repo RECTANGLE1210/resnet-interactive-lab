@@ -29,7 +29,7 @@ export function PlotlyFigure({ data, layout, title, onPoint, onCamera, syncCamer
     void getPlotly().then(async (plotly) => {
       if (!active) return
       library.current = plotly
-      const handle = await plotly.react(node, data, layout, { responsive: true, displaylogo: false, scrollZoom: true })
+      const handle = await plotly.react(node, data, layout, { responsive: true, displaylogo: false, displayModeBar: false, scrollZoom: true })
       if (!active) return
       graph.current = handle
       handle.removeAllListeners('plotly_click')

@@ -23,7 +23,9 @@ export function layerSelection<T extends { layer_id: string }>(layers: T[], sele
 const gradientKey = (model: ModelId, epoch: number, layer: string) => model + '/' + epoch + '/' + layer
 export function indexGradients(rows: GradientRecord[]) {
   const byKey = new Map(rows.map((row) => [gradientKey(row.model, row.epoch, row.layer_id), row]))
-  return (model: ModelId, epoch: number, layerId: string) => byKey.get(gradientKey(model, epoch, layerId))
+  const epochs = [...new Set(rows.map((row) => row.epoch))].sort((a, b) => a - b)
+  const find = (model: ModelId, epoch: number, layerId: string) => byKey.get(gradientKey(model, epoch, layerId))
+  return Object.assign(find, { epochs })
 }
 
 export function scaledValue(value: number | null | undefined, log: boolean) {

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 
 export const cn = (...a: (string | false | undefined | null)[]) => a.filter(Boolean).join(' ')
 
@@ -7,7 +7,7 @@ export function Panel({ title, children, right, className, note }: { title?: Rea
     <section className={cn('min-w-0 rounded-lg border border-line bg-surf p-4', className)}>
       {(title || right) && (
         <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[17px] font-semibold">{title}</h3>
+          {title && <h3 className="text-lg font-semibold">{title}</h3>}
           <div className="flex min-w-0 flex-wrap items-center gap-2">{right}</div>
         </header>
       )}
@@ -17,10 +17,9 @@ export function Panel({ title, children, right, className, note }: { title?: Rea
   )
 }
 
-export function SectionTitle({ k, children, sub }: { k: string; children: ReactNode; sub?: string }) {
+export function SectionTitle({ children, sub }: { k: string; children: ReactNode; sub?: string }) {
   return (
     <div className="mb-3 mt-10">
-      <div className="font-mono text-xs tracking-wider text-tx3">SECTION {k}</div>
       <h2 className="text-2xl font-semibold">{children}</h2>
       {sub && <p className="mt-1 max-w-3xl text-sm text-tx2">{sub}</p>}
     </div>
@@ -32,21 +31,22 @@ export function PageHead({ lab, title, sub }: { lab?: string; title: string; sub
     <div className="mb-5">
       {lab && <div className="font-mono text-xs tracking-wider text-skip">{lab}</div>}
       <h1 className="text-4xl font-bold tracking-tight max-sm:text-3xl">{title}</h1>
-      <p className="mt-2 max-w-3xl text-base text-tx2">{sub}</p>
+      <p className="mt-3 max-w-[760px] text-base leading-relaxed text-tx2">{sub}</p>
     </div>
   )
 }
 export function Toolbar({ children }: { children: ReactNode }) {
-  return <div className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-line bg-surf px-3 py-2">{children}</div>
+  return <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2">{children}</div>
 }
 export function Disclosure({ title, children, open }: { title: string; children: ReactNode; open?: boolean }) {
   const [o, setO] = useState(!!open)
+  const id = useId()
   return (
     <div className="rounded-lg border border-line bg-surf">
-      <button aria-expanded={o} onClick={() => setO(!o)} className="flex w-full items-center justify-between px-4 py-3 text-left text-[15px] font-semibold">
-        {title}<span className="font-mono text-tx3">{o ? '−' : '+'}</span>
+      <button aria-expanded={o} aria-controls={o ? id : undefined} onClick={() => setO(!o)} className="flex w-full items-center justify-between px-4 py-3 text-left text-[15px] font-semibold">
+        {title}<span aria-hidden="true" className="font-mono text-tx3">{o ? '−' : '+'}</span>
       </button>
-      {o && <div className="border-t border-line px-4 py-3 text-sm leading-relaxed text-tx2">{children}</div>}
+      {o && <div id={id} className="border-t border-line px-4 py-3 text-sm leading-relaxed text-tx2">{children}</div>}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 # ResNet Interactive Lab
 
-Explore why deeper plain CNNs can be harder to optimize and how residual connections change learning. The static website uses the original Figma design and measured PyTorch results from the Kaggle run `oneshot_cifar10_seed42_v3`.
+Explore why deeper plain CNNs can be harder to optimize and how residual connections change learning. The educational site uses measured PyTorch results from the Kaggle run `oneshot_cifar10_seed42_v3`.
 
 | Lab | Interactive experiment |
 | --- | --- |
@@ -48,7 +48,7 @@ npm.cmd run preview
 | Path | Contents |
 | --- | --- |
 | `src/app/`, `src/pages/` | Application shell, shared selection, hash navigation, and routes |
-| `src/components/`, `src/features/` | Figma components and scientific views |
+| `src/components/`, `src/features/` | Shared learning components and scientific visualizations |
 | `src/lib/data/`, `src/types/` | Manifest repository, caching, adapters, runtime schemas |
 | `public/resnet-data/` | Byte-identical scientific export |
 | `scripts/`, `tests/`, `.github/workflows/` | Import, validation, automated tests, and CI |

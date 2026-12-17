@@ -37,4 +37,32 @@ The original Figma homepage and the implemented overview, landscape, and mobile 
 
 Plotly is loaded on demand and accounts for a roughly 4.6 MB uncompressed JavaScript chunk. The build reports its size. Browsers without WebGL can use the contour and slice views. The experiment covers one CIFAR-10 run, local loss slices, fixed-batch gradients, and the interventions in the export.
 
-The GitHub Pages workflow is prepared. GitHub-hosted CI and publication await a remote repository and Pages configuration. See the [deployment guide](../DEPLOYMENT.md).
+The initial implementation prepared the GitHub Pages workflow. See the [deployment guide](../DEPLOYMENT.md).
+
+## Educational UX redesign
+
+| Page | Primary experience |
+| --- | --- |
+| Introduction | Side-by-side block illustrations, a shortcut toggle, signal playback, and direct links to all four experiments |
+| Degradation | Equal-depth comparison, measured training history, recorded epoch playback, and a four-model final training error comparison |
+| Gradient Flow | Paired clickable networks, a shared magnitude scale, recorded checkpoints, and synchronized layer readout and profile |
+| Loss Landscape | Matched-depth Plotly plots, synchronized cameras, a marked checkpoint, contour and cross-section modes, and a measured point readout |
+| Feature Learning | Real image gallery, clickable network stages and feature maps, and the recorded dog-to-cat ablation with a reset action |
+| About | Recorded methodology and run counts, model parameters, limitations, and references |
+| Presentation | Existing seven scenes with the updated shared visualizations |
+
+The horizontal navigation and responsive menu use the existing hash routes. Shared learning controls and advanced disclosures live in `src/components/layout/Learning.tsx`. The conceptual shortcut diagram lives in `src/components/network/ResidualBlock.tsx`. Existing detail views remain available through disclosures, including confusion matrices, gradient metrics and heatmaps, Plotly scales and coordinates, Grad-CAM, and probes.
+
+The only measurement adapter change exposes the distinct recorded gradient epochs for playback. Raw data, schemas, loaders, caches, dependency versions, and deployment workflows stayed byte-identical. A SHA-256 comparison also found all 234 output data files identical to the original public assets.
+
+| Verification | Result |
+| --- | --- |
+| `npm.cmd ci --no-audit --no-fund` | Locked dependency installation passed in a local Windows test copy |
+| `npm.cmd run check` | 209 JSON files validated, TypeScript and ESLint passed, 20 Vitest tests passed, and the production build passed |
+| `npx.cmd playwright install chromium` | Installed the locked browser build |
+| `npm.cmd run test:e2e` | 13 Chromium tests passed on the production repository-subpath build, including 3D camera synchronization, mobile navigation, and retry behavior |
+| Browser capture | Seven pages captured at 1440 × 900, 1280 × 800, 768 × 1024, and 390 × 844. No page-level horizontal overflow was detected. A separate Chromium check with WebGL disabled confirmed the measured contour fallback. |
+
+Test accuracy is available at final checkpoints. Earlier epochs explicitly show unavailable values. The Feature Learning experiment uses recorded single interventions. A missing-gradient response was tested through Playwright interception without writing a fixture into the production dataset. Plotly remains lazy-loaded and Vite reports its approximately 4.6 MB uncompressed chunk.
+
+The redesign is ready for review and release to the existing GitHub Pages repository. See [deployment](../DEPLOYMENT.md).

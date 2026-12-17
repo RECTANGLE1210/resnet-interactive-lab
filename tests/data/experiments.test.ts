@@ -42,6 +42,11 @@ describe('dataset adapters', () => {
     expect(rows[0].val_full_accuracy).toBeNull()
     expect(rows.some((row) => row.val_full_accuracy !== null)).toBe(true)
   })
+  it('uses only recorded checkpoints for gradient playback', () => {
+    const rows = gradientSchema.parse(record(manifest.endpoints.gradients))
+    const sparse = rows.filter((row) => row.epoch === 0 || row.epoch === 4 || row.epoch === 182)
+    expect(indexGradients(sparse).epochs).toEqual([0, 4, 182])
+  })
   it('indexes gradients by model, epoch, and real layer id', () => {
     const rows = gradientSchema.parse(record(manifest.endpoints.gradients))
     const find = indexGradients(rows)

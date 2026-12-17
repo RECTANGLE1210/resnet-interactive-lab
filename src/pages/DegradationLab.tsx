@@ -3,6 +3,7 @@ import { useApp } from '../app/AppProvider'
 import { LegendToggle, LineChart } from '../components/charts/LineChart'
 import { Btn, EpochSlider, Seg } from '../components/controls/Controls'
 import { Empty, Insight, PageHead, Panel, SectionTitle, Stat, Tensor, Toolbar } from '../components/layout/Panels'
+import { DepthSelector, ExploreFurther, ModelLegend, RecordedPlayback } from '../components/layout/Learning'
 import { ArchDiagram } from '../components/network/ArchDiagram'
 import { DataState } from '../components/scientific/DataState'
 import { Confusion } from '../features/degradation/Confusion'
@@ -14,19 +15,104 @@ import { MODELS, MODEL_IDS, modelOf, type ModelId } from '../lib/data/modelIds'
 import type { Layer, ModelSummary, TrainingRecord } from '../types/experiments'
 
 export default function DegradationLab() {
-  const [data, retry] = useResource('degradation', async () => {
-    const [history, summaries, catalog, confusion] = await Promise.all([
-      repository.getTrainingHistory(), repository.getModelSummaries(), repository.getLayerCatalog(), repository.getConfusionMatrices(),
-    ])
-    return { history, summaries, catalog, confusion }
-  })
+  const [data, retry] = useResource('degradation', () => Promise.all([
+    repository.getTrainingHistory(), repository.getModelSummaries(),
+  ]))
   return <>
-    <PageHead lab="LAB 01 — DEPTH & DEGRADATION" title="Does Going Deeper Always Help?" sub="Compare optimization and classification performance across four networks with and without residual connections." />
-    <DataState resource={data} retry={retry}>{({ history, summaries, catalog, confusion }) => <>
-      <Degradation history={history} summaries={summaries} catalog={catalog} />
-      <div className="mt-4"><Confusion {...confusion} initial="ResNet56" /></div>
-    </>}</DataState>
+    <PageHead lab="Experiment 01 · Degradation" title="Does a deeper network always perform better?"
+      sub="Adding layers increases what a network can represent. Compare how easily plain and residual networks learn at the same depth." />
+    <DataState resource={data} retry={retry}>{([history, summaries]) => <TrainingComparison history={history} summaries={summaries} />}</DataState>
   </>
+}
+
+function TrainingComparison({ history, summaries }: { history: TrainingRecord[]; summaries: ModelSummary[] }) {
+  const { s, set } = useApp()
+  const [metric, setMetric] = useState<'training' | 'test'>('training')
+  const [playing, setPlaying] = useState(false)
+  const ids = [modelOf(false, s.depth), modelOf(true, s.depth)]
+  const matched = ids.map((id) => summaries.find((row) => row.model === id)!)
+  const curves = trainingSeries(history, ids, 'train_curve_error')
+  const epochs = [...new Set(curves.flatMap(({ xs }) => xs))].sort((a, b) => a - b)
+  const epoch = epochs.includes(s.epoch) ? s.epoch : epochs[epochs.length - 1]
+  const values = matched.map((row, index) => metric === 'test'
+    ? (epoch === row.epochs ? row.final_test.accuracy : null)
+    : curves[index].ys[curves[index].xs.indexOf(epoch)] ?? null)
+  const series = metric === 'training' ? curves : matched.map((row) => ({
+    id: row.model, ...MODELS[row.model], xs: [row.epochs], ys: [row.final_test.accuracy],
+  }))
+  const label = metric === 'training' ? 'Training subset error' : 'Test accuracy'
+  const percent = (value: number | null) => value === null ? 'Unavailable' : Number(value.toFixed(4)) + '%'
+  if (!epochs.length) return <Empty text="This pair has no recorded training epochs." />
+  return <>
+    <Toolbar><DepthSelector value={s.depth} onChange={(depth) => { set({ depth }); setPlaying(false) }} /></Toolbar>
+    <div className="grid gap-4 lg:grid-cols-2">{matched.map((row, index) => <Panel key={row.model}
+      className={row.skip ? 'bg-resnet-surface!' : 'bg-plain-surface!'}
+      title={<span style={{ color: MODELS[row.model].color }}>{MODELS[row.model].name}</span>}
+      note={row.parameters.toLocaleString() + ' parameters · representative stages'}>
+      <NetworkStages skip={row.skip} />
+      <div className="mt-2 grid grid-cols-2 gap-3">
+        <Stat k={label + ' · epoch ' + epoch} v={<span data-testid={row.model + '-epoch-value'}>{percent(values[index])}</span>} />
+        <Stat k="Final test accuracy" v={percent(row.final_test.accuracy)} />
+      </div>
+    </Panel>)}</div>
+
+    <SectionTitle k="progress" sub="Drag the epoch slider or play the recorded checkpoints.">Training progress</SectionTitle>
+    <Panel>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <Seg label="Metric" value={metric} onChange={setMetric} options={[{ v: 'training', l: 'Training error' }, { v: 'test', l: 'Test accuracy' }]} />
+        <ModelLegend models={ids} />
+      </div>
+      {metric === 'test' && <p className="mb-3 text-sm text-tx2">The test set was evaluated at the final checkpoint. Earlier epochs have no test accuracy measurement.</p>}
+      <LineChart series={series} x0={epochs[0]} x1={epochs.at(-1)} cursor={epoch} onCursor={(value) => set({ epoch: value })}
+        xLabel="Epoch" yLabel={label + ' (%)'} summary={label + ' by epoch'} yFmt={(value) => Number(value.toPrecision(5)) + '%'} />
+      <RecordedPlayback epochs={epochs} epoch={epoch} setEpoch={(value) => set({ epoch: value })} playing={playing} setPlaying={setPlaying} />
+    </Panel>
+
+    <SectionTitle k="observation">What happened?</SectionTitle>
+    <p className="max-w-[760px] text-tx2" aria-live={playing ? 'off' : 'polite'}>
+      {values[0] === null || values[1] === null
+        ? 'A comparison is unavailable at this epoch. Choose a checkpoint with measurements for both models.'
+        : <>At epoch {epoch}, {MODELS[ids[0]].name} recorded {percent(values[0])} and {MODELS[ids[1]].name} recorded {percent(values[1])} {label.toLowerCase()}. The difference is {Math.abs(values[0] - values[1]).toFixed(3)} percentage points.</>}
+    </p>
+
+    <SectionTitle k="depth" sub="Final training error on the full training split.">What changes with depth?</SectionTitle>
+    <div className="max-w-[760px] space-y-3 rounded-lg border border-line bg-surf p-4">{MODEL_IDS.map((id) => {
+      const score = summaries.find((row) => row.model === id)!.final_train.error
+      const max = Math.max(...summaries.map((row) => row.final_train.error))
+      return <div key={id} className="grid grid-cols-[82px_1fr_85px] items-center gap-2 text-sm">
+        <span>{MODELS[id].name}</span><div className="h-3 rounded bg-surf2"><div className="h-full rounded" style={{ width: 100 * score / (max || 1) + '%', background: MODELS[id].color }} /></div>
+        <span className="text-right font-mono">{percent(score)}</span>
+      </div>
+    })}</div>
+    <p className="mt-3 max-w-[760px] text-tx2">In this run the deeper plain network fit the training set less well. That is optimization degradation. Overfitting concerns a gap between training fit and performance on new data. Shortcuts give the deeper network a path through which it can carry forward what it has already learned.</p>
+    <ExploreFurther><AdvancedDegradation history={history} summaries={summaries} /></ExploreFurther>
+  </>
+}
+
+function NetworkStages({ skip }: { skip: boolean }) {
+  const color = skip ? 'var(--color-r56)' : 'var(--color-p56)'
+  const stages = ['Input', 'Stem', 'Stage 1', 'Stage 2', 'Stage 3', 'Output']
+  return <svg viewBox="0 0 366 67" className="max-h-21 w-full" role="img" aria-label={skip ? 'Representative network stages with residual shortcuts' : 'Representative stages of the plain network'}>
+    <path d="M20 39H346" stroke={color} strokeWidth="1.5" />
+    {stages.map((label, i) => {
+      const x = i * 61 + 3
+      return <g key={label}>
+        <rect x={x} y="26" width="55" height="26" rx="5" fill="white" stroke={color} />
+        <text x={x + 27.5} y="43" textAnchor="middle" fontSize="12" fill="#0f172a">{label}</text>
+        {skip && i >= 2 && i <= 4 && <path d={'M' + (x + 2) + ' 26Q' + (x + 27) + ' 1 ' + (x + 53) + ' 26'} stroke={color} strokeDasharray="4 3" fill="none" />}
+      </g>
+    })}
+  </svg>
+}
+
+function AdvancedDegradation({ history, summaries }: { history: TrainingRecord[]; summaries: ModelSummary[] }) {
+  const [data, retry] = useResource('degradation-details', () => Promise.all([
+    repository.getLayerCatalog(), repository.getConfusionMatrices(),
+  ]))
+  return <DataState resource={data} retry={retry}>{([catalog, confusion]) => <>
+    <Degradation history={history} summaries={summaries} catalog={catalog} />
+    <div className="mt-4"><Confusion {...confusion} initial="ResNet56" /></div>
+  </>}</DataState>
 }
 
 function Degradation({ history, summaries, catalog }: { history: TrainingRecord[]; summaries: ModelSummary[]; catalog: Layer[] }) {
