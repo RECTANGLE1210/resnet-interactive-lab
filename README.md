@@ -4,10 +4,12 @@ Explore why deeper plain CNNs can be harder to optimize and how residual connect
 
 | Lab | Interactive experiment |
 | --- | --- |
-| 01 · Depth & degradation | CIFAR architectures, 182 epochs of training and validation history, final evaluations, and test confusion matrices |
-| 02 · Gradient flow | 40,260 fixed-batch gradient records with catalog-based layer inspection and a linked epoch heatmap |
-| 03 · Loss landscape | Four measured 65 × 65 grids shown in 3D, 2D contours, and 1D slices |
-| 04 · Feature explorer | Original CIFAR-10 images, activations, Grad-CAM, recorded interventions, and linear probes |
+| 1 · Degradation | Final training error by depth, 182 epochs of training and validation history with replay, and final test accuracy |
+| 2 · Gradient Flow | Both networks and their recorded gradients on one axis, for every layer and epoch |
+| 3 · Loss Landscape | Four measured 65 × 65 grids as linked 3D surfaces, contour maps, and slices |
+| 4 · Feature Learning | A network drawn from recorded feature maps, with recorded channel and branch interventions, Grad-CAM, and linear probes |
+
+A time control appears only where a history was recorded. Test accuracy exists only for the final checkpoints and is shown as a static comparison.
 
 The seven-scene presentation reuses the lab views. Its guided demo explores the recorded `ResNet56/test_24/conv1/channel:3` intervention.
 
@@ -47,13 +49,13 @@ npm.cmd run preview
 
 | Path | Contents |
 | --- | --- |
-| `src/app/`, `src/pages/` | Application shell, shared selection, hash navigation, and routes |
+| `src/app/`, `src/pages/` | Application shell, hash navigation, and routes |
 | `src/components/`, `src/features/` | Shared learning components and scientific visualizations |
-| `src/lib/data/`, `src/types/` | Manifest repository, caching, adapters, runtime schemas |
+| `src/lib/data/`, `src/types/` | Manifest repository, caching, adapters, measurement coverage, runtime schemas |
 | `public/resnet-data/` | Byte-identical scientific export |
 | `scripts/`, `tests/`, `.github/workflows/` | Import, validation, automated tests, and CI |
 
-See [architecture](docs/architecture/ARCHITECTURE.md), [data contracts](docs/integration/DATA_CONTRACTS.md), [implementation and verification report](docs/integration/IMPLEMENTATION_REPORT.md), and [GitHub Pages setup](docs/DEPLOYMENT.md).
+See the [redesign report](docs/redesign/FINAL_IMPLEMENTATION_REPORT.md), [data capability matrix](docs/redesign/DATA_CAPABILITY_MATRIX.md), [architecture](docs/architecture/ARCHITECTURE.md), [data contracts](docs/integration/DATA_CONTRACTS.md), [implementation and verification report](docs/integration/IMPLEMENTATION_REPORT.md), and [GitHub Pages setup](docs/DEPLOYMENT.md).
 
 ## Research references
 

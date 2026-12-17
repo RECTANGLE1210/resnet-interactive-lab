@@ -1,21 +1,23 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { useApp } from '../app/AppProvider'
-import { LineChart } from '../components/charts/LineChart'
 import { Btn } from '../components/controls/Controls'
-import { cn, Empty, Panel } from '../components/layout/Panels'
+import { cn, Empty, Figure } from '../components/layout/Panels'
 import { ArchDiagram } from '../components/network/ArchDiagram'
+import { ResidualPlayground } from '../components/network/ResidualBlock'
 import { DataState } from '../components/scientific/DataState'
-import { trainingSeries } from '../features/degradation/training'
+import { FinalTrainingError } from '../features/degradation/FinalResults'
+import { TrainingHistory } from '../features/degradation/TrainingHistory'
 import { useResource } from '../hooks/useResource'
+import { modelLayers } from '../lib/data/adapters/experiment'
 import { repository } from '../lib/data/loader'
 import { MODELS } from '../lib/data/modelIds'
+import { percentage } from '../lib/format'
 
 const GradientExplorer = lazy(() => import('./GradientLab').then((page) => ({ default: page.GradientExplorer })))
 const LandscapeExplorer = lazy(() => import('./LandscapeLab').then((page) => ({ default: page.LandscapeExplorer })))
 const FeatureExplorer = lazy(() => import('./FeatureLab').then((page) => ({ default: page.FeatureExplorer })))
 
-const questions = [
-  'Why do deeper networks need skip connections?',
+const SCENES = [
+  'Why do residual networks work?',
   'What changes when we add a shortcut?',
   'Does depth hurt plain networks?',
   'Where does the gradient go?',
@@ -25,72 +27,63 @@ const questions = [
 ]
 
 export default function Presentation({ exit }: { exit: () => void }) {
-  const { reset } = useApp()
-  const [scene, change] = useState(0)
-  const [revision, advance] = useState(0)
-  const move = (delta: number) => change((old) => Math.max(0, Math.min(questions.length - 1, old + delta)))
+  const [scene, setScene] = useState(0)
+  const [revision, setRevision] = useState(0)
+  const move = (delta: number) => setScene((old) => Math.max(0, Math.min(SCENES.length - 1, old + delta)))
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); exit(); return }
-      if (event.target instanceof Element && event.target.closest('input, select, textarea, canvas, [contenteditable]')) return
-      if (event.key === 'ArrowRight') { event.preventDefault(); move(1) }
-      if (event.key === 'ArrowLeft') { event.preventDefault(); move(-1) }
+      // Arrow keys belong to a slider, a plot or a selected layer while one of those has focus.
+      if (event.defaultPrevented || (event.target instanceof Element && event.target.closest('input, select, textarea, canvas, svg, [contenteditable]'))) return
+      if (event.key === 'ArrowRight' || event.key === 'PageDown') { event.preventDefault(); move(1) }
+      if (event.key === 'ArrowLeft' || event.key === 'PageUp') { event.preventDefault(); move(-1) }
     }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [exit])
 
-  return <div className="fixed inset-0 z-50 flex min-w-0 flex-col bg-bg p-8 max-sm:p-4" aria-label="Presentation mode">
-    <header className="mb-4 flex flex-wrap items-center gap-3">
-      <span className="font-mono text-sm text-skip">SCENE {scene + 1} / {questions.length}</span>
-      <div className="flex min-w-24 flex-1 gap-1">{questions.map((question, index) => <button key={question} aria-label={'Scene ' + (index + 1)} aria-current={index === scene ? 'step' : undefined} onClick={() => change(index)}
-        className={cn('h-6 flex-1 rounded border-y-8 border-bg', index <= scene ? 'bg-r20' : 'bg-line')} />)}</div>
-      <Btn onClick={() => { reset(); advance((old) => old + 1) }}>Reset</Btn><Btn onClick={exit}>Exit</Btn>
-    </header>
-    <h1 className="text-5xl font-bold tracking-tight max-sm:text-3xl">{questions[scene]}</h1>
-    <div className="mt-6 min-h-0 min-w-0 flex-1 overflow-auto p-1" key={scene + '/' + revision}>
-      <Suspense fallback={<Empty kind="loading" />}><Scene index={scene} /></Suspense>
+  return <main className="fixed inset-0 z-50 flex min-w-0 flex-col bg-bg" aria-label="Presentation">
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden" key={scene + '/' + revision}>
+      <div className="mx-auto max-w-[1360px] px-5 pb-8 pt-6 sm:px-10">
+        <h1 className="mb-6 text-[2rem] leading-tight sm:text-[2.75rem]">{SCENES[scene]}</h1>
+        <Suspense fallback={<Empty kind="loading" height={400} />}><Scene index={scene} /></Suspense>
+      </div>
     </div>
-    <footer className="mt-4 flex justify-between"><Btn disabled={scene === 0} onClick={() => move(-1)}>Previous</Btn><Btn primary disabled={scene === questions.length - 1} onClick={() => move(1)}>Next</Btn></footer>
-  </div>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-5 py-2.5 sm:px-10">
+      <Btn disabled={scene === 0} onClick={() => move(-1)}>Previous</Btn>
+      <nav aria-label="Scenes" className="flex flex-1 justify-center gap-1">{SCENES.map((title, index) => <button key={title} type="button" aria-label={'Scene ' + (index + 1) + ', ' + title} aria-current={index === scene ? 'step' : undefined} onClick={() => setScene(index)}
+        className={cn('h-8 min-w-6 rounded-[3px] text-sm sm:min-w-8', index === scene ? 'bg-tx text-white' : 'text-tx2 hover:bg-surf2')}>{index + 1}</button>)}</nav>
+      <Btn onClick={() => setRevision((old) => old + 1)}>Reset scene</Btn><Btn onClick={exit}>Exit</Btn>
+      <Btn primary disabled={scene === SCENES.length - 1} onClick={() => move(1)}>Next</Btn>
+    </div>
+  </main>
 }
 
 function Scene({ index }: { index: number }) {
-  if (index === 3) return <GradientExplorer />
-  if (index === 4) return <LandscapeExplorer />
-  if (index === 5) return <FeatureExplorer startGuided />
-  if (index === 2) return <TrainingScene />
-  return <SummaryScene index={index} />
+  if (index === 0) return <ResidualPlayground />
+  if (index === 3) return <GradientExplorer compactView />
+  if (index === 4) return <LandscapeExplorer compactView />
+  if (index === 5) return <FeatureExplorer compactView />
+  return <DataScene index={index} />
 }
 
-function TrainingScene() {
-  const [resource, retry] = useResource('presentation-history', repository.getTrainingHistory)
-  return <DataState resource={resource} retry={retry}>{(history) => <Panel title="Plain-56 and ResNet-56 · recorded training subset error">
-    <LineChart series={trainingSeries(history, ['Plain56', 'ResNet56'], 'train_curve_error')} height={360}
-      xLabel="Epoch" yLabel="Training subset error (%)" summary="Recorded training subset error by epoch" />
-    <p className="text-lg text-tx2">Compare how well the deeper plain and residual models fit the same fixed training subset.</p>
-  </Panel>}</DataState>
-}
-
-function SummaryScene({ index }: { index: number }) {
-  const [resource, retry] = useResource('presentation-summary', () => Promise.all([repository.getManifest(), repository.getModelSummaries()]))
-  return <DataState resource={resource} retry={retry}>{([manifest, models]) => {
-    const best = models.reduce((winner, model) => winner.final_test.accuracy > model.final_test.accuracy ? winner : model)
-    const pair = models.filter((model) => model.depth === 56)
-    const [plain, residual] = [pair.find((model) => !model.skip)!, pair.find((model) => model.skip)!]
-    if (index === 0) return <Panel note="Illustration of the residual network architecture.">
-      <p className="mb-4 text-xl text-tx2">{manifest.models.length} architectures · {manifest.training.epochs_target} epochs · CIFAR-10</p><ArchDiagram skip n={3} />
-    </Panel>
-    if (index === 1) return <div className="grid gap-3">{[plain, residual].map((model) => <Panel key={model.model} title={MODELS[model.model].name + ' · ' + model.parameters.toLocaleString() + ' parameters'}>
-      <ArchDiagram skip={model.skip} n={(model.depth - 2) / 6} /></Panel>)}</div>
-    return <Panel>
-      <ul className="space-y-4 text-xl text-tx2">
-        <li>Final training error at depth 56 was {plain.final_train.error.toFixed(4)}% for the plain network and {residual.final_train.error.toFixed(4)}% for the residual network.</li>
-        <li>{MODELS[best.model].name} had the highest test accuracy in this run at {best.final_test.accuracy.toFixed(2)}%.</li>
-        <li>Fixed-batch gradients and local loss slices give complementary measurements of the trained models.</li>
-        <li>Recorded single-channel interventions show causal effects on specific classifications.</li>
-      </ul>
-    </Panel>
+function DataScene({ index }: { index: number }) {
+  const [resource, retry] = useResource('presentation', () => Promise.all([repository.getModelSummaries(), repository.getLayerCatalog(), repository.getTrainingHistory()]))
+  return <DataState resource={resource} retry={retry} height={420}>{([summaries, catalog, history]) => {
+    const of = (id: string) => summaries.find((row) => row.model === id)!
+    if (index === 1) return <div className="space-y-8">{(['Plain56', 'ResNet56'] as const).map((id) => <div key={id}>
+      <p className="text-xl"><span className="font-medium" style={{ color: MODELS[id].ink }}>{MODELS[id].name}</span> <span className="text-tx3">{of(id).parameters.toLocaleString('en-US')} parameters</span></p>
+      <div className="overflow-x-auto"><div className="min-w-[640px]"><ArchDiagram skip={MODELS[id].skip} blocks={modelLayers(catalog, id, 'block')} /></div></div></div>)}
+      <p className="text-xl text-tx2">The layers and the parameter counts match. Only the shortcuts are new.</p></div>
+    if (index === 2) return <div className="space-y-8"><Figure><FinalTrainingError summaries={summaries} /></Figure><Figure><TrainingHistory history={history} height={340} /></Figure></div>
+    const best = summaries.reduce((winner, row) => winner.final_test.accuracy > row.final_test.accuracy ? winner : row)
+    return <ol className="max-w-[56rem] space-y-6 font-serif text-[1.5rem] leading-snug">
+      <li>With 56 layers, the plain network ended at {percentage(of('Plain56').final_train.error)} training error and the residual one at {percentage(of('ResNet56').final_train.error)}.</li>
+      <li>A shortcut adds a second route for the gradient. In the first epochs after the start, the gradient at the first block of ResNet-56 was several times larger than in Plain-56.</li>
+      <li>Around the finished networks, the sampled slices have different shapes. They are local views and do not show the whole terrain.</li>
+      <li>Setting a single channel to zero can change an answer, which shows that these internal features matter.</li>
+      <li>{MODELS[best.model].name} reached the highest test accuracy, {best.final_test.accuracy.toFixed(2)}%. Each network was trained once.</li>
+    </ol>
   }}</DataState>
 }

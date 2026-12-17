@@ -9,9 +9,9 @@ const getPlotly = () => import('plotly.js-dist-min').then((module) => {
   return imported.default ?? imported
 })
 
-export function PlotlyFigure({ data, layout, title, onPoint, onCamera, syncCamera, onFallback }: {
+export function PlotlyFigure({ data, layout, title, onPoint, onCamera, syncCamera, onFallback, height }: {
   data: Data[]; layout: Partial<Layout>; title: string; onPoint?: (alpha: number, beta: number) => void;
-  onCamera?: (camera: Camera) => void; syncCamera?: Camera; onFallback?: () => void;
+  onCamera?: (camera: Camera) => void; syncCamera?: Camera; onFallback?: () => void; height: number;
 }) {
   const element = useRef<HTMLDivElement>(null)
   const graph = useRef<PlotlyHTMLElement | null>(null)
@@ -78,9 +78,9 @@ export function PlotlyFigure({ data, layout, title, onPoint, onCamera, syncCamer
     void library.current.relayout(graph.current, { 'scene.camera': syncCamera } as Partial<Layout> & Record<'scene.camera', Camera>).catch(() => undefined)
   }, [syncCamera, ready])
 
-  return <>
-    {!ready && !error && <p role="status" className="text-sm text-tx2">Loading visualization…</p>}
-    {error && <div className="space-y-2"><Empty kind="error" text={error} />{onFallback && <Btn onClick={onFallback}>Open 2D contour</Btn>}</div>}
+  return <div className="relative min-w-0" style={{ minHeight: height }}>
+    {!ready && !error && <p role="status" className="absolute inset-x-0 top-1/2 text-center text-sm text-tx3">Drawing the surface…</p>}
+    {error && <div className="space-y-2"><Empty kind="error" text={error} />{onFallback && <Btn onClick={onFallback}>Show the contour map</Btn>}</div>}
     <div className="min-w-0 overflow-hidden" ref={element} aria-label={title} role="group" />
-  </>
+  </div>
 }

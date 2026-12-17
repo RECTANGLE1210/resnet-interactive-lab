@@ -16,7 +16,7 @@ The manifest identifies schema 3.0.0, run `oneshot_cifar10_seed42_v3`, and the o
 | `probes` | `data/linear_probes.json` | Model and representation ID, dimension, validation accuracy, and sample counts |
 | `quality` | `data/quality_report.json` | Counts, completion state, and producer flags |
 
-History and summary accuracy and error use percentage units. Prediction and intervention probabilities use fractions, and the UI converts them once at display. Null history and gradient values indicate unavailable measurements. Test accuracy is a final evaluation. Row-normalized confusion counts use each actual row sum.
+History and summary accuracy and error use percentage units. Prediction and intervention probabilities use fractions, and the UI converts them once at display. Null history and gradient values indicate unavailable measurements. Test accuracy is a final evaluation and has no history. The [capability matrix](../redesign/DATA_CAPABILITY_MATRIX.md) lists the recorded epochs of every measurement. Row-normalized confusion counts use each actual row sum.
 
 The landscape grid is indexed as `loss_grid[betaIndex][alphaIndex]`. Locate the center by finding zero on both coordinate arrays. Plotted contours and surfaces interpolate visually between measured vertices. Point inspection and slices use the measured vertices. Each model uses separate perturbation directions.
 

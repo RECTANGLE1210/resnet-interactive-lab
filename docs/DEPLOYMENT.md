@@ -13,11 +13,13 @@ The existing remote is [RECTANGLE1210/resnet-interactive-lab](https://github.com
 
 ```powershell
 git status --short
-git add -- src tests docs README.md
+git add -- src tests docs README.md package.json package-lock.json
 git diff --cached --stat
-git commit -m "Redesign ResNet Lab as an educational explainer"
+git commit -m "Redesign ResNet Lab as an interactive exhibition"
 git push -u origin main
 ```
+
+`package.json` and `package-lock.json` belong in the commit because the redesign adds a bundled font package.
 
 The Pages workflow runs on pushes to `main` or through **Actions → Deploy to GitHub Pages → Run workflow**. It verifies the data and app, reads the Pages base path, then publishes `dist/`. The production dataset stays under `public/resnet-data/` so Vite includes it in the artifact.
 

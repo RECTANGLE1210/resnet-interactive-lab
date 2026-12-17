@@ -1,49 +1,31 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { modelOf, MODELS, type Depth, type ModelId } from '../lib/data/modelIds'
-import { readHash, type PageId } from './navigation'
+import type { Depth } from '../lib/data/modelIds'
+import { NAV, readHash, type PageId } from './navigation'
 
-interface AppState {
-  page: PageId
-  model: ModelId
-  depth: Depth
-  epoch: number
-  selectedLayerId: string | null
-  selectedImageId: string
-}
-const INITIAL = { model: 'ResNet56', depth: 56, epoch: 182, selectedLayerId: null, selectedImageId: '' } as const
-const Context = createContext<{
-  s: AppState
-  set: (update: Partial<AppState>) => void
-  go: (page: PageId) => void
-  reset: () => void
-  revision: number
-} | null>(null)
+/**
+ * Only the route and the plain-versus-residual depth are shared between pages.
+ * Epochs, layers, images and interventions belong to the figure that shows them.
+ */
+interface App { page: PageId; depth: Depth; setDepth: (depth: Depth) => void; go: (page: PageId) => void }
+const Context = createContext<App | null>(null)
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [s, update] = useState<AppState>(() => ({ ...INITIAL, page: readHash(location.hash) }))
-  const [revision, advance] = useState(0)
-  const set = useCallback((patch: Partial<AppState>) => update((old) => {
-    const model = patch.model ?? (patch.depth ? modelOf(MODELS[old.model].skip, patch.depth) : old.model)
-    return { ...old, ...patch, model, depth: MODELS[model].depth }
-  }), [])
-  const go = useCallback((page: PageId) => {
-    if (location.hash !== '#' + page) location.hash = page
-    set({ page })
+  const [page, setPage] = useState<PageId>(() => readHash(location.hash))
+  const [depth, setDepth] = useState<Depth>(56)
+  const go = useCallback((next: PageId) => {
+    if (location.hash !== '#' + next) location.hash = next
+    setPage(next)
     window.scrollTo(0, 0)
-  }, [set])
+  }, [])
   useEffect(() => {
-    const sync = () => {
-      set({ page: readHash(location.hash) })
-      window.scrollTo(0, 0)
-    }
+    const sync = () => { setPage(readHash(location.hash)); window.scrollTo(0, 0) }
     window.addEventListener('hashchange', sync)
     return () => window.removeEventListener('hashchange', sync)
-  }, [set])
-  const reset = () => {
-    set(INITIAL)
-    advance((old) => old + 1)
-  }
-  return <Context.Provider value={{ s, set, go, reset, revision }}>{children}</Context.Provider>
+  }, [])
+  useEffect(() => {
+    document.title = (page === 'overview' ? '' : NAV.find(([id]) => id === page)![1] + ' · ') + 'ResNet Interactive Lab'
+  }, [page])
+  return <Context.Provider value={{ page, depth, setDepth, go }}>{children}</Context.Provider>
 }
 
 export function useApp() {

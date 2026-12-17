@@ -1,45 +1,38 @@
-import type { ReactNode } from 'react'
 import type { Layer } from '../../types/experiments'
 
-export function ArchDiagram({ skip, n, selected, onSelect, animate = false, compact, catalog, branchOff }: { skip: boolean; n: number; selected?: number | null; onSelect?: (b: number) => void; animate?: boolean; compact?: boolean; catalog?: Layer[]; branchOff?: boolean }) {
-  const H = compact ? 120 : 190
-  const W = 1060
-  const stageW = 215
-  const bw = Math.min(26, (stageW - 20) / n - 4)
-  const boxes: ReactNode[] = []
-  const col = skip ? ['#dbeafe', '#bfdbfe', '#93c5fd'] : ['#ffedd5', '#fed7aa', '#fdba74']
-  const lab = ['32×32×16', '16×16×32', '8×8×64']
-  for (let s = 0; s < 3; s++) {
-    const x0 = 150 + s * (stageW + 10)
-    boxes.push(<rect key={'st' + s} x={x0} y={H * 0.2} width={stageW} height={H * 0.62} rx="6" fill="none" stroke="#cbd5e1" />)
-    boxes.push(<text key={'sl' + s} x={x0 + 8} y={H * 0.2 + 14} fontSize="11" fill="#475569" fontFamily="JetBrains Mono">Stage {s + 1} · {lab[s]}</text>)
-    for (let b = 0; b < n; b++) {
-      const id = s * n + b + 1
-      const x = x0 + 10 + b * (bw + 4)
-      const y = H * 0.5 - 10
-      const sel = selected === id
-      const layer = catalog?.[id - 1]
-      const adapted = s > 0 && b === 0
-      boxes.push(
-        <g key={`b${s}-${b}`} onClick={() => onSelect?.(id)} className={onSelect ? 'cursor-pointer' : ''} role={onSelect ? 'button' : undefined} aria-label={layer?.layer_id ?? 'Block ' + id} tabIndex={onSelect ? 0 : undefined} aria-pressed={onSelect ? sel : undefined} onKeyDown={(e) => { if (onSelect && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(id) } }}>
-          <rect x={x} y={y} width={bw} height={34} rx="3" fill={sel ? '#2563eb' : col[s]} stroke={sel ? '#0f172a' : 'none'} />
-          {layer && <title>{layer.layer_id} · {layer.shape.join(' × ')}</title>}
-          {sel && branchOff && <path d={`M${x} ${y + 33} l${bw} -32`} stroke="#fb7185" strokeWidth="3" />}
-          {skip && <path d={`M${x - 2} ${y} C${x - 2} ${y - 26} ${x + bw + 2} ${y - 26} ${x + bw + 2} ${y}`} fill="none" stroke="#2563eb" strokeWidth="1.8" className={animate && !adapted ? 'flow' : ''} strokeDasharray={adapted ? '3 3' : undefined}><title>{adapted ? 'Shape-compatible shortcut' : 'Identity shortcut'}</title></path>}
-        </g>,
-      )
-    }
-  }
-  const node = (x: number, w: number, t: string, c = '#f8fafc') => (
-    <g key={t}><rect x={x} y={H * 0.5 - 22} width={w} height={44} rx="6" fill={c} stroke="#cbd5e1" /><text x={x + w / 2} y={H * 0.5 + 4} textAnchor="middle" fontSize="11" fill="#0f172a">{t}</text></g>
-  )
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role={onSelect ? 'group' : 'img'} aria-label={skip ? 'Residual network architecture with shortcut connections' : 'Plain network architecture'}>
-      {node(4, 50, 'Image')}{node(70, 66, 'Conv 3×3')}
-      {boxes}
-      {node(150 + 3 * 225 + 4, 50, 'GAP')}{node(150 + 3 * 225 + 60, 50, 'FC')}{node(992, 64, 'Output')}
-      <path d={`M975 ${H / 2} H992`} stroke="#64748b" />
-      <path d={`M54 ${H / 2} H70 M136 ${H / 2} H150`} stroke="#64748b" />
-    </svg>
-  )
+const STAGES = ['stage1', 'stage2', 'stage3'] as const
+
+/** Block-level drawing of a CIFAR network, built from the layer catalog. */
+export function ArchDiagram({ skip, blocks, selected, onSelect }: { skip: boolean; blocks: Layer[]; selected?: string; onSelect?: (layer: string) => void }) {
+  const [width, height, start, stageWidth] = [1060, 112, 118, 262]
+  const perStage = blocks.length / 3
+  const step = (stageWidth - 16) / perStage
+  const size = Math.min(step - 5, 40)
+  const color = skip ? 'var(--color-res)' : 'var(--color-plain)'
+  const pale = skip ? 'var(--color-res-pale)' : 'var(--color-plain-pale)'
+  const y = 58
+  const end = (x: number, w: number, label: string) => <g key={label}><rect x={x} y={y - 17} width={w} height="34" rx="3" fill="var(--color-surf)" stroke="var(--color-edge)" /><text x={x + w / 2} y={y + 5} textAnchor="middle" fontSize="13" fill="var(--color-tx)">{label}</text></g>
+  return <svg viewBox={`0 0 ${width} ${height}`} className="w-full" role={onSelect ? 'group' : 'img'} aria-label={(skip ? 'Residual' : 'Plain') + ' network with ' + blocks.length + ' blocks in three stages'}>
+    <path d={`M40 ${y}H1010`} stroke="var(--color-edge)" strokeWidth="1.5" />
+    {end(2, 48, 'Image')}{end(62, 44, 'Conv')}
+    {STAGES.map((stage, stageIndex) => {
+      const own = blocks.filter((block) => block.stage === stage)
+      const x0 = start + stageIndex * (stageWidth + 8)
+      return <g key={stage}>
+        <text x={x0 + 8} y={104} fontSize="13" fill="var(--color-tx2)">Stage {stageIndex + 1}, {own[0]?.shape[1]} × {own[0]?.shape[2]}, {own[0]?.channels} channels</text>
+        {own.map((block, index) => {
+          const x = x0 + 8 + index * step
+          const active = selected === block.layer_id
+          const adapted = stageIndex > 0 && index === 0
+          return <g key={block.layer_id} role={onSelect ? 'button' : undefined} tabIndex={onSelect ? 0 : undefined} aria-pressed={onSelect ? active : undefined} aria-label={onSelect ? block.layer_id : undefined}
+            className={onSelect ? 'cursor-pointer [&:focus-visible>rect]:stroke-focus' : undefined} onClick={() => onSelect?.(block.layer_id)}
+            onKeyDown={(event) => { if (onSelect && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onSelect(block.layer_id) } }}>
+            <rect x={x} y={y - 17} width={size} height="34" rx="3" fill={active ? color : pale} stroke={active ? 'var(--color-tx)' : color} strokeWidth={active ? 2 : 1.2} />
+            {skip && <path d={`M${x - 2.5} ${y}V${y - 26}Q${x - 2.5} ${y - 34} ${x + 5} ${y - 34}H${x + size - 5}Q${x + size + 2.5} ${y - 34} ${x + size + 2.5} ${y - 26}V${y}`} fill="none" stroke={color} strokeWidth="1.8" strokeDasharray={adapted ? '3 3' : undefined}><title>{adapted ? 'Shortcut adapted to the new shape' : 'Identity shortcut'}</title></path>}
+          </g>
+        })}
+      </g>
+    })}
+    {end(930, 60, 'Average')}{end(1000, 58, 'Output')}
+  </svg>
 }

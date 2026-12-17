@@ -1,128 +1,144 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useApp } from '../app/AppProvider'
-import { Heatmap, Legend } from '../components/charts/Heatmap'
-import { LineChart } from '../components/charts/LineChart'
-import { Btn, ModelSelect, Seg } from '../components/controls/Controls'
-import { Empty, Formula, PageHead, Panel, SectionTitle, Tensor, Toolbar } from '../components/layout/Panels'
+import { Heatmap, Legend, magnitude } from '../components/charts/Heatmap'
+import { Btn, DepthSelector, EpochControl, Seg } from '../components/controls/Controls'
+import { Details, Disclosure, Empty, Figure, Formula, Opening, shapeText } from '../components/layout/Panels'
+import { BackwardBlock } from '../components/network/ResidualBlock'
 import { DataState } from '../components/scientific/DataState'
-import { GradientNetwork } from '../features/gradient/GradientNetwork'
+import { GradientFigure } from '../features/gradient/GradientFigure'
+import { gradientDomain, GRADIENT_START } from '../features/gradient/domain'
 import { useResource } from '../hooks/useResource'
-import { GRADIENT_METRICS, layerSelection, modelLayers, scaledValue, type indexGradients } from '../lib/data/adapters/experiment'
+import { GRADIENT_METRICS, modelLayers, scaledValue, type indexGradients } from '../lib/data/adapters/experiment'
+import { coverageOf, isTemporal, nearestEpoch } from '../lib/data/capabilities'
 import { repository } from '../lib/data/loader'
 import { MODELS, modelOf, type ModelId } from '../lib/data/modelIds'
+import { compact, ratio } from '../lib/format'
 import type { Layer } from '../types/experiments'
-import { DepthSelector, ExploreFurther, ModelLegend, RecordedPlayback } from '../components/layout/Learning'
-import { InteractiveResidualBlock } from '../components/network/ResidualBlock'
 
 type Metric = (typeof GRADIENT_METRICS)[number]['id']
 type Lookup = ReturnType<typeof indexGradients>
-const format = (value: number | null | undefined) => value == null ? 'Unavailable' : value.toExponential(8)
+const CHANCE_LOSS = Math.log(10)
+const text = (value: number | null | undefined) => value == null ? 'unavailable' : compact(value)
 
 export default function GradientLab() {
   return <>
-    <PageHead lab="Experiment 02 · Gradient Flow" title="How does learning reach the earlier layers?" sub="During backpropagation, gradients travel from the output toward earlier layers. Select a layer to compare the signals that reach it." />
+    <Opening number={2} title="How far does learning travel?" aside={<BackwardBlock />}>
+      <p>During training, each layer learns from a gradient: a signal that starts at the loss and is passed back layer by layer. A shortcut gives it a second route that skips the layers.</p>
+      <p>The figure below shows recorded gradients. Drag across it to compare any position.</p>
+    </Opening>
     <GradientExplorer />
   </>
 }
 
-export function GradientExplorer() {
-  const [data, retry] = useResource('gradient', async () => Promise.all([
-    repository.getGradientProfiles(), repository.getLayerCatalog(), repository.getManifest(),
-  ]))
-  return <DataState resource={data} retry={retry}>{([find, catalog, manifest]) => <GradientWorkspace find={find} catalog={catalog} maxEpoch={manifest.training.epochs_target} />}</DataState>
+export function GradientExplorer({ compactView = false }: { compactView?: boolean }) {
+  const [data, retry] = useResource('gradient', () => Promise.all([repository.getGradientProfiles(), repository.getLayerCatalog()]))
+  return <DataState resource={data} retry={retry} height={620}>{([find, catalog]) => <GradientWorkspace find={find} catalog={catalog} compactView={compactView} />}</DataState>
 }
 
-function GradientWorkspace({ find, catalog, maxEpoch }: { find: Lookup; catalog: Layer[]; maxEpoch: number }) {
-  const { s, set, go } = useApp()
+function GradientWorkspace({ find, catalog, compactView }: { find: Lookup; catalog: Layer[]; compactView: boolean }) {
+  const { depth, setDepth } = useApp()
   const [metric, setMetric] = useState<Metric>('aL2')
   const [log, setLog] = useState(true)
-  const [mode, setMode] = useState<Layer['kind']>(() => s.selectedLayerId?.endsWith('.conv1') || s.selectedLayerId?.endsWith('.conv2') || !s.selectedLayerId?.startsWith('layer') ? 'conv' : 'block')
-  const [compare, setCompare] = useState(true)
+  const [kind, setKind] = useState<Layer['kind']>('block')
   const [playing, setPlaying] = useState(false)
-  const [hover, setHover] = useState('')
-  const [epoch, setEpoch] = useState(find.epochs[0])
-  const main = s.model
-  const other = modelOf(!MODELS[main].skip, s.depth)
-  const models = compare ? [modelOf(false, s.depth), modelOf(true, s.depth)] : [main]
-  const field = GRADIENT_METRICS.find((entry) => entry.id === metric)!
-  const layers = useMemo(() => modelLayers(catalog, main, mode), [catalog, main, mode])
-  const selected = layerSelection(layers, s.selectedLayerId)
-  const id = selected?.layer_id
-  const pick = (layer: string) => set({ selectedLayerId: layer })
-  useEffect(() => { if (id && id !== s.selectedLayerId) set({ selectedLayerId: id }) }, [id, s.selectedLayerId, set])
-  const epochs = find.epochs
-  const heat = useMemo(() => [...layers].reverse().map((layer) =>
-    epochs.map((epoch) => scaledValue(find(main, epoch, layer.layer_id)?.[field.field], log))),
-  [layers, epochs, find, main, field, log])
-  const heatBounds = useMemo<[number, number] | undefined>(() => {
-    const values = heat.flat().filter((v): v is number => v !== null)
-    return values.length ? [Math.min(...values), Math.max(...values)] : undefined
-  }, [heat])
-  if (!selected || !id || !epochs.length) return <Empty />
-  const selectedIndex = layers.findIndex((layer) => layer.layer_id === id)
-  const inspected = find(main, epoch, id)
-  const comparison = find(other, epoch, id)
-  const raw = (model: ModelId, layer: string) => find(model, epoch, layer)?.[field.field] ?? null
-  const profile = models.map((model) => ({ id: model, ...MODELS[model], ys: layers.map((layer) => raw(model, layer.layer_id)) }))
-  const stageStarts = layers.flatMap((layer, index) => !index || layer.stage !== layers[index - 1].stage ? [index] : [])
+  const [requested, setEpoch] = useState(GRADIENT_START)
+  const [layerId, setLayerId] = useState('layer1.0')
+  const models: [ModelId, ModelId] = [modelOf(false, depth), modelOf(true, depth)]
+  const [plain, residual] = models
+  const { field, label } = GRADIENT_METRICS.find((entry) => entry.id === metric)!
+  // Both networks of a depth share the same catalog positions, so columns line up one to one.
+  const layers = useMemo(() => modelLayers(catalog, models[0]).filter((layer) => layer.kind === kind || layer.layer_id === 'conv1'), [catalog, models[0], kind])
+  const coverage = useMemo(() => coverageOf(find.epochs.map((epoch) => ({ epoch, value: find(plain, epoch, 'conv1')?.[field] ?? find(residual, epoch, 'conv1')?.[field] ?? null }))), [find, plain, residual, field])
+  const epoch = isTemporal(coverage) ? nearestEpoch(coverage, requested) : 0
+  const value = (model: ModelId, layer: Layer) => find(model, epoch, layer.layer_id)?.[field] ?? null
+  const typical = useMemo(() => gradientDomain(find, models, layers, field, log), [find, models[0], models[1], layers, field, log])
+  const now = models.flatMap((model) => layers.map((layer) => scaledValue(value(model, layer), log))).filter((item): item is number => item !== null)
+  const widened = now.some((item) => item > typical[1] || item < typical[0])
+  const domain: [number, number] = widened ? [Math.min(typical[0], ...now.map((item) => item - (log ? 0.08 : 0))), Math.max(typical[1], ...now.map((item) => item + (log ? 0.08 : 0)))] : typical
+  if (!isTemporal(coverage) || !layers.length) return <Empty />
+  const base = layerId.replace(/\.conv[12]$/, '')
+  const selected = Math.max(0, layers.findIndex((layer) => layer.layer_id === layerId || layer.layer_id === base || layer.layer_id === layerId + '.conv1'))
+  const layer = layers[selected]
+  const choose = (index: number) => setLayerId(layers[index].layer_id)
+  const [a, b] = models.map((model) => value(model, layer))
+  const losses = models.map((model) => find(model, epoch, 'conv1')?.loss_on_fixed_train_batch ?? null)
+  const larger = layers.filter((item) => { const [p, r] = models.map((model) => value(model, item)); return p !== null && r !== null && r > p }).length
+  const place = layer.layer_id === 'conv1' ? 'First convolution' : (layer.kind === 'block' ? 'Block ' : 'Convolution ') + selected + ' of ' + (layers.length - 1) + ', stage ' + layer.stage.at(-1)
+  const loud = losses.findIndex((loss) => loss !== null && loss > 3 * CHANCE_LOSS)
   return <>
-    <Toolbar><DepthSelector value={s.depth} onChange={(depth) => { set({ depth }); setHover('') }} /></Toolbar>
-    <p className="mb-2 text-sm text-tx2">Select a layer in either network. Both rows use the same gradient magnitude scale.</p>
-        <GradientNetwork key={s.depth + mode} models={models} layers={layers} selected={id} values={(model, layer) => scaledValue(raw(model, layer), log)} choose={pick} log={log} />
-
-    <RecordedPlayback epochs={epochs} epoch={epoch} setEpoch={setEpoch} playing={playing} setPlaying={setPlaying} />
-    <SectionTitle k="result">What happened?</SectionTitle>
-    <div className="max-w-[760px]" aria-live={playing ? 'off' : 'polite'}>
-      <p className="font-medium">{id} · {selected.stage} · position {selected.order + 1}</p>
-      <p className="text-tx2">At epoch {epoch}, {models.map((model) => MODELS[model].name + ' recorded ' + format(raw(model, id))).join(' and ')} for {field.label.toLowerCase()}. Every snapshot uses the same fixed training batch.</p>
-    </div>
-    <SectionTitle k="profile">Gradient profile across depth</SectionTitle>
-    <div className="mb-3"><ModelLegend models={models} /></div>
-        <Panel title={field.label}>
-          <LineChart series={profile} x0={0} x1={layers.length - 1} cursor={selectedIndex} onCursor={(index) => pick(layers[index].layer_id)} seps={stageStarts} log={log}
-            xLabel="Catalog positions within view" yLabel={field.label + (log ? ' (log scale)' : '')} summary="Measured gradient profile" yFmt={format} />
-          <p className="mt-2 text-xs text-tx3">{log ? 'A log scale omits zero and unavailable values.' : 'Unavailable values appear as gaps.'}</p>
-        </Panel>
-
-    <SectionTitle k="reason">Why residual connections help</SectionTitle>
-    <p className="mb-3 max-w-[760px] text-tx2">A shortcut gives gradients another path back toward earlier layers. Gradient size can change in either direction, so compare the measurements at individual layers.</p>
-    <InteractiveResidualBlock />
-    <ExploreFurther title="Show mathematics"><Formula caption="Local derivative for an identity shortcut">dy/dx = J_F(x) + I</Formula></ExploreFurther>
-    <ExploreFurther>
-      <Toolbar>
-      <ModelSelect value={main} onChange={(model) => { set({ model }); setHover('') }} />
-      <Seg label="Compare" value={compare ? 1 : 0} onChange={(value) => setCompare(Boolean(value))} options={[{ v: 1, l: 'Plain vs ResNet' }, { v: 0, l: 'Single' }]} />
-      <Seg label="Metric" value={metric} onChange={setMetric} options={GRADIENT_METRICS.map(({ id, label }) => ({ v: id, l: label }))} />
-      <Seg label="Scale" value={log ? 1 : 0} onChange={(value) => { setLog(Boolean(value)); setHover('') }} options={[{ v: 0, l: 'Linear' }, { v: 1, l: 'Log' }]} />
-      <Seg label="View" value={mode} onChange={(kind) => { setMode(kind); setHover('') }} options={[{ v: 'conv', l: 'Convolution' }, { v: 'block', l: 'Block' }]} />
-
-      </Toolbar>
-        <Panel title="Layer inspector" right={<span className="font-mono text-xs text-tx3">Epoch {epoch}</span>}>
-          <label className="block text-xs text-tx2">Layer ID <select aria-label="Measured layer" className="mt-1 w-full rounded border border-line bg-bg p-2 font-mono text-skip" value={id} onChange={(event) => pick(event.target.value)}>{layers.map(({ layer_id }) => <option key={layer_id}>{layer_id}</option>)}</select></label>
-          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm"><dt>Stage</dt><dd>{selected.stage}</dd><dt>Kind</dt><dd>{selected.kind}</dd><dt>Tensor shape</dt><dd><Tensor s={selected.shape} /></dd><dt>Channels</dt><dd>{selected.channels}</dd></dl>
-          <div className="overflow-x-auto"><table aria-label="Selected gradient measurements" className="mt-3 w-full text-xs">
-            <thead><tr className="text-left"><th>Metric</th><th style={{ color: MODELS[main].color }}>{MODELS[main].name}</th>{compare && <th style={{ color: MODELS[other].color }}>{MODELS[other].name}</th>}</tr></thead>
-            <tbody>{GRADIENT_METRICS.map(({ id: metricId, field: key, label }) => <tr key={metricId} className="border-t border-line"><th scope="row" className="py-2 text-left font-normal">{label}</th><td className="font-mono">{format(inspected?.[key])}</td>{compare && <td className="font-mono">{format(comparison?.[key])}</td>}</tr>)}
-            <tr className="border-t border-line"><th scope="row" className="py-2 text-left font-normal">Fixed-batch loss</th><td>{format(inspected?.loss_on_fixed_train_batch)}</td>{compare && <td>{format(comparison?.loss_on_fixed_train_batch)}</td>}</tr>
-            <tr className="border-t border-line"><th scope="row" className="py-2 text-left font-normal">Batch size</th><td>{inspected?.gradient_batch_size ?? 'Unavailable'}</td>{compare && <td>{comparison?.gradient_batch_size ?? 'Unavailable'}</td>}</tr></tbody>
-          </table></div>
-          <div className="mt-3 flex flex-wrap gap-2"><Btn disabled={selectedIndex === 0} onClick={() => pick(layers[selectedIndex - 1].layer_id)}>Previous layer</Btn><Btn disabled={selectedIndex === layers.length - 1} onClick={() => pick(layers[selectedIndex + 1].layer_id)}>Next layer</Btn></div>
-          <Btn primary className="mt-3 w-full" onClick={() => { set({ selectedImageId: s.selectedImageId || 'test_24' }); go('lab4') }}>Explore this layer’s features</Btn><p className="mt-1 text-xs text-tx3">Feature measurements come from final checkpoint {maxEpoch}.</p>
-        </Panel>
-
-    <SectionTitle k="C" sub="Select a colored cell or use the arrow keys to change the shared epoch and layer.">Gradient history heatmap</SectionTitle>
-    <Panel title={MODELS[main].name + ' · ' + field.label} note="Dark gray cells indicate missing values or zeros outside the logarithmic display.">
-      <div className="flex items-center gap-2"><div className="flex h-60 shrink-0 flex-col justify-between text-xs text-tx3"><span>Output</span><span>Input</span></div>
-      <Heatmap data={heat} h={240} range={heatBounds} className="!w-full min-w-0" label="Gradient history grid of epochs and layers"
-        selected={[heat.length - 1 - selectedIndex, epochs.indexOf(epoch)]}
-        onCell={(row, epoch) => { pick(layers[layers.length - 1 - row].layer_id); setEpoch(epochs[epoch]) }}
-        onHover={(r, column) => { const layer = layers[layers.length - 1 - r]; setHover(layer.layer_id + ' · epoch ' + epochs[column] + ' · ' + format(find(main, epochs[column], layer.layer_id)?.[field.field])) }} /></div>
-      <div className="mb-2 flex justify-between font-mono text-xs text-tx3"><span>Epoch {epochs[0]}</span><span>{epochs.at(-1)}</span></div>
-      <Legend min={heatBounds?.[0].toPrecision(4) ?? 'Unavailable'} max={heatBounds?.[1].toPrecision(4) ?? 'Unavailable'} label={field.label + (log ? ' · log10' : '')} />
-      <p className="mt-2 font-mono text-xs text-tx2">{hover || id + ' · epoch ' + epoch + ' · ' + format(raw(main, id))}</p>
-    </Panel>
-
-
-    </ExploreFurther>
+    <Figure>
+      <div className="mb-4 flex flex-wrap items-center gap-x-8 gap-y-3 border-b border-line pb-4">
+        <DepthSelector value={depth} onChange={setDepth} />
+        <div className="min-w-0 flex-1 basis-96"><EpochControl coverage={coverage} epoch={epoch} setEpoch={setEpoch} playing={playing} setPlaying={setPlaying} label="Training epoch" replay="Replay across training" /></div>
+      </div>
+      <GradientFigure models={models} layers={layers} selected={selected} choose={choose} value={value} domain={domain} log={log} metricLabel={'Gradient size (' + label + ')'} />
+      {widened && <p className="mt-2 text-sm text-tx2">The scale has been widened to fit this epoch.</p>}
+      <div className="mt-5 grid gap-x-10 gap-y-4 border-t border-line pt-4 sm:grid-cols-[16rem_minmax(0,1fr)] lg:grid-cols-[16rem_auto_minmax(0,1fr)]" data-testid="layer-readout">
+        <div>
+          <p className="font-medium">{place}</p>
+          <p className="text-sm text-tx3"><code className="font-mono">{layer.layer_id}</code>, {shapeText(layer.shape)}</p>
+          <div className="mt-2 flex gap-2"><Btn label="Previous layer" disabled={selected === 0} onClick={() => choose(selected - 1)}>←</Btn><Btn label="Next layer" disabled={selected === layers.length - 1} onClick={() => choose(selected + 1)}>→</Btn></div>
+        </div>
+        <dl className="flex gap-8">{models.map((model, i) => <div key={model}><dt className="text-sm" style={{ color: MODELS[model].ink }}>{MODELS[model].name}</dt><dd className="whitespace-nowrap text-2xl font-medium" data-testid={model + '-gradient'}>{text([a, b][i])}</dd></div>)}</dl>
+        <div className="space-y-2 text-[15px] leading-relaxed text-tx2 sm:max-lg:col-span-2" aria-live={playing ? 'off' : 'polite'}>
+          {a !== null && b !== null && <p>At epoch {epoch}, {b > a ? MODELS[residual].name : MODELS[plain].name} receives the larger gradient here, by a factor of <strong className="font-semibold text-tx">{ratio(a, b)}</strong>. Across the whole network, {MODELS[residual].name}’s is larger at {larger} of {layers.length} positions.</p>}
+          {losses[0] !== null && losses[1] !== null && <p>{loud >= 0
+            ? <>Treat this epoch with care. {MODELS[models[loud]].name}’s loss on the measured batch is {compact(losses[loud]!)}, while guessing evenly among ten classes gives about 2.3. Very large losses produce very large gradients.</>
+            : <>Loss on the measured batch: {compact(losses[0])} and {compact(losses[1])}. {Math.max(...losses as number[]) / Math.min(...losses as number[]) < 1.25 ? 'They are close, so a difference in loss does not explain a difference in gradient size.' : 'A network with a higher loss tends to have larger gradients, so size alone does not show which one learns better.'}</>}</p>}
+        </div>
+      </div>
+    </Figure>
+    {!compactView && <>
+      <div className="prose-text mt-12 space-y-3">
+        <h2 className="text-[1.625rem] text-tx">What to look for</h2>
+        <p>Early in training, follow the 56-layer networks toward the image. Their losses are nearly equal, yet the gradient reaching the first blocks is several times smaller in the plain network. With 20 layers, the plain network shows no such gap.</p>
+        <p>The picture changes later. Plain-56 keeps a higher loss, so its gradients often become the larger ones. A shortcut adds a route for the gradient. It does not promise a large gradient at every layer and every epoch.</p>
+      </div>
+      <Details>
+        <Disclosure title="The mathematics" hint="why the shortcut adds a term">
+          <div className="prose-text"><Formula>dy/dx = J<sub>F</sub>(x) + I</Formula>
+            <p>For <i>y = F(x) + x</i>, the derivative is that of the layers plus the identity. Through many plain blocks, the gradient is a product of the J terms only, and it can shrink or grow. With shortcuts, the expanded product also contains routes that pass through few or no layers. The measured blocks apply one more ReLU after the addition, and blocks that change shape adapt their shortcut.</p></div>
+        </Disclosure>
+        <Disclosure title="Other measurements and scales" hint="weight gradients, RMS, single convolutions">
+          <div className="space-y-4">
+            <p className="prose-text">These settings apply to the figure above and the table here.</p>
+            <div className="flex flex-wrap gap-x-6 gap-y-3">
+              <Seg label="Measure" value={metric} onChange={setMetric} options={GRADIENT_METRICS.map(({ id, label }) => ({ v: id, l: label }))} />
+              <Seg label="Positions" value={kind} onChange={setKind} options={[{ v: 'block', l: 'Blocks' }, { v: 'conv', l: 'Convolutions' }]} />
+              <Seg label="Scale" value={log ? 1 : 0} onChange={(next) => setLog(Boolean(next))} options={[{ v: 1, l: 'Log' }, { v: 0, l: 'Linear' }]} />
+            </div>
+            <MeasurementTable find={find} models={models} epoch={epoch} layer={layer} />
+            <p className="text-sm text-tx3">L2 is the square root of the summed squares, and RMS is the square root of their mean. For a block, the activation gradient is taken at its output and the weight gradient combines its two convolutions. A log scale leaves out zeros, and hatched blocks are unavailable.</p>
+          </div>
+        </Disclosure>
+        <Disclosure title="All epochs at once" hint="one map per network"><History find={find} models={models} layers={layers} field={field} label={label} log={log} epoch={epoch} selected={selected} choose={(index, at) => { choose(index); setPlaying(false); setEpoch(at) }} /></Disclosure>
+      </Details>
+    </>}
   </>
+}
+
+function MeasurementTable({ find, models, epoch, layer }: { find: Lookup; models: [ModelId, ModelId]; epoch: number; layer: Layer }) {
+  const ids = layer.kind === 'block' ? [layer.layer_id, layer.layer_id + '.conv1', layer.layer_id + '.conv2'] : [layer.layer_id]
+  return <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Gradient measurements table"><table aria-label="Selected gradient measurements" className="w-full min-w-[640px] text-sm">
+    <thead><tr className="text-left text-tx2"><th scope="col" className="py-2 font-normal">Epoch {epoch}</th><th scope="col" className="font-normal">Network</th>{GRADIENT_METRICS.map(({ id, label }) => <th key={id} scope="col" className="px-2 text-right font-normal">{label}</th>)}</tr></thead>
+    <tbody>{ids.flatMap((id) => models.map((model) => <tr key={id + model} className="border-t border-line"><th scope="row" className="py-2 text-left font-mono text-[13px] font-normal">{id}</th><td style={{ color: MODELS[model].ink }}>{MODELS[model].name}</td>
+      {GRADIENT_METRICS.map(({ id: metric, field }) => <td key={metric} className="px-2 text-right">{text(find(model, epoch, id)?.[field])}</td>)}</tr>))}</tbody>
+  </table></div>
+}
+
+function History({ find, models, layers, field, label, log, epoch, selected, choose }: {
+  find: Lookup; models: [ModelId, ModelId]; layers: Layer[]; field: (typeof GRADIENT_METRICS)[number]['field']; label: string; log: boolean; epoch: number; selected: number; choose: (index: number, epoch: number) => void;
+}) {
+  const grids = useMemo(() => models.map((model) => layers.map((layer) => find.epochs.map((at) => scaledValue(find(model, at, layer.layer_id)?.[field], log)))), [find, models[0], models[1], layers, field, log])
+  const range = useMemo(() => gradientDomain(find, models, layers, field, log), [find, models[0], models[1], layers, field, log])
+  return <div>
+    <p className="prose-text mb-4">Each row is a position, from the image at the top to the loss at the bottom. Each column is an epoch. Select a cell to show it in the figure above.</p>
+    <div className="grid gap-8 md:grid-cols-2">{models.map((model, i) => <div key={model}>
+      <p className="mb-2 text-sm font-medium" style={{ color: MODELS[model].ink }}>{MODELS[model].name}</p>
+      <Heatmap data={grids[i]} h={layers.length > 30 ? 280 : 220} cmap={magnitude} range={range} className="!w-full" label={MODELS[model].name + ' gradients by epoch and position'}
+        selected={[selected, find.epochs.indexOf(epoch)]} onCell={(row, column) => choose(row, find.epochs[column])} />
+      <div className="mt-1 flex justify-between text-xs text-tx3"><span>Epoch {find.epochs[0]}</span><span>Epoch {find.epochs.at(-1)}</span></div></div>)}</div>
+    <div className="mt-4"><Legend cmap={magnitude} label={label + (log ? ', log scale' : '')} min={compact(log ? 10 ** range[0] : range[0])} max={compact(log ? 10 ** range[1] : range[1])} /></div>
+    <p className="mt-2 text-sm text-tx3">Values outside the scale, such as ResNet-56 at epoch 0, take the color at its end.</p>
+  </div>
 }

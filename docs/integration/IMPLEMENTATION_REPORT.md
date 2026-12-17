@@ -1,5 +1,7 @@
 # Implementation report
 
+This file records the first integration and the first redesign. For the current interface and test results, see the [redesign report](../redesign/FINAL_IMPLEMENTATION_REPORT.md).
+
 ## Import and integration
 
 - Imported the eleven Figma source files from `_incoming/figma/`. The originals remain there. The active routes, shared controls, charts, and network diagrams are organized under `src/app/`, `src/pages/`, `src/components/`, and `src/features/`.

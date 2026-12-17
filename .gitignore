@@ -10,3 +10,4 @@ _incoming/
 .env.*
 .DS_Store
 Thumbs.db
+docs/redesign/screenshots/*

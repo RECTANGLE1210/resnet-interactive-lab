@@ -3,17 +3,17 @@ import { MODELS, type ModelId } from '../../lib/data/modelIds'
 import type { TrainingRecord } from '../../types/experiments'
 
 export const historyMetrics = [
-  { v: 'train_curve_loss', l: 'Training subset loss' },
-  { v: 'train_curve_accuracy', l: 'Training subset accuracy (%)' },
-  { v: 'train_curve_error', l: 'Training subset error (%)' },
+  { v: 'train_curve_loss', l: 'Training loss' },
+  { v: 'train_curve_accuracy', l: 'Training accuracy' },
+  { v: 'train_curve_error', l: 'Training error' },
   { v: 'train_aug_loss', l: 'Augmented training loss' },
-  { v: 'train_aug_accuracy', l: 'Augmented training accuracy (%)' },
-  { v: 'val_loss', l: 'Validation subset loss' },
-  { v: 'val_accuracy', l: 'Validation subset accuracy (%)' },
-  { v: 'val_error', l: 'Validation subset error (%)' },
+  { v: 'train_aug_accuracy', l: 'Augmented training accuracy' },
+  { v: 'val_loss', l: 'Validation loss' },
+  { v: 'val_accuracy', l: 'Validation accuracy' },
+  { v: 'val_error', l: 'Validation error' },
   { v: 'val_full_loss', l: 'Full validation loss' },
-  { v: 'val_full_accuracy', l: 'Full validation accuracy (%)' },
-  { v: 'val_full_error', l: 'Full validation error (%)' },
+  { v: 'val_full_accuracy', l: 'Full validation accuracy' },
+  { v: 'val_full_error', l: 'Full validation error' },
   { v: 'learning_rate', l: 'Learning rate' },
 ] as const
 export type HistoryMetric = (typeof historyMetrics)[number]['v']

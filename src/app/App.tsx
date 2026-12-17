@@ -12,51 +12,45 @@ const pages = {
   lab4: lazy(() => import('../pages/FeatureLab')),
   method: lazy(() => import('../pages/Methodology')),
 }
-
 const Presentation = lazy(() => import('../pages/Presentation'))
 
 function Shell() {
-  const { s, go, revision } = useApp()
+  const { page, go } = useApp()
   const [menu, setMenu] = useState(false)
   const returnPage = useRef<PageId>('overview')
-  const navigate = (page: PageId) => {
-    if (page === 'presentation') returnPage.current = s.page
-    setMenu(false)
-    go(page)
-  }
 
-  if (s.page === 'presentation') {
+  if (page === 'presentation') {
     return <ErrorBoundary><Suspense fallback={<Empty kind="loading" />}><Presentation exit={() => go(returnPage.current)} /></Suspense></ErrorBoundary>
   }
+  returnPage.current = page
 
-  const Page = pages[s.page]
-  const index = NAV.findIndex(([id]) => id === s.page)
+  const Page = pages[page]
+  const index = NAV.findIndex(([id]) => id === page)
   const [prev, next] = [NAV[index - 1], NAV[index + 1]]
   return <>
     <a href="#content" onClick={(event) => { event.preventDefault(); document.getElementById('content')?.focus() }}
-      className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-surf focus:p-3">Skip to content</a>
-    <header className="border-b border-line bg-surf">
-      <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-x-6 px-4 py-3 lg:flex-nowrap lg:px-8">
-        <a href="#overview" className="flex min-h-11 shrink-0 items-center gap-2 font-bold tracking-tight">
-          <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M4 17V13Q4 4 13 4Q22 4 22 13V17M4 17H22" stroke="currentColor" className="text-r56" fill="none" strokeWidth="2"/><circle cx="4" cy="17" r="3" fill="var(--color-p56)"/><circle cx="22" cy="17" r="3" fill="var(--color-r56)"/></svg>
+      className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:bg-surf focus:p-3">Skip to content</a>
+    <header className="border-b border-line">
+      <div className="mx-auto flex max-w-[1264px] flex-wrap items-center justify-between gap-x-8 px-4 sm:px-8 lg:flex-nowrap">
+        <a href="#overview" className="flex min-h-14 shrink-0 items-center gap-2.5 font-serif text-lg font-semibold">
+          <svg width="24" height="20" viewBox="0 0 24 20" aria-hidden="true" fill="none" strokeWidth="2"><path d="M2 15H22" stroke="var(--color-plain)" /><path d="M5 15C5 2 19 2 19 15" stroke="var(--color-res)" /><circle cx="19" cy="15" r="3" fill="var(--color-bg)" stroke="var(--color-res)" /></svg>
           ResNet Lab
         </a>
-        <button className="min-h-11 rounded-md border border-line px-3 text-sm lg:hidden" aria-expanded={menu} aria-controls="primary-links" onClick={() => setMenu(!menu)}>Menu</button>
-        <nav id="primary-links" aria-label="Primary" className={cn('w-full flex-wrap items-center gap-x-5 lg:flex lg:w-auto', menu ? 'flex' : 'hidden')}>
-          {NAV.filter(([id]) => id !== 'presentation').map(([id, label]) => <a key={id} href={'#' + id} aria-current={s.page === id ? 'page' : undefined}
-            onClick={() => setMenu(false)} className="flex min-h-11 items-center border-b-2 border-transparent text-sm font-medium text-tx2 hover:text-r56 aria-[current=page]:border-r56 aria-[current=page]:text-r56">{label}</a>)}
-          <button onClick={() => navigate('presentation')} className="min-h-11 rounded-md border border-line px-3 text-sm font-medium hover:bg-surf2 lg:hidden">Presentation Mode</button>
+        <button type="button" className="min-h-11 px-2 text-sm font-medium lg:hidden" aria-expanded={menu} aria-controls="primary-links" onClick={() => setMenu(!menu)}>{menu ? 'Close' : 'Menu'}</button>
+        <nav id="primary-links" aria-label="Primary" className={cn('w-full gap-x-6 max-lg:pb-3 lg:flex lg:w-auto lg:items-center', !menu && 'max-lg:hidden')}>
+          {NAV.map(([id, label]) => <a key={id} href={'#' + id} aria-current={page === id ? 'page' : undefined} onClick={() => setMenu(false)}
+            className={cn('flex items-center text-sm text-tx2 hover:text-tx aria-[current=page]:font-medium aria-[current=page]:text-tx max-lg:min-h-11 max-lg:border-t max-lg:border-line lg:h-14 lg:border-b-2 lg:border-transparent lg:pt-0.5 lg:aria-[current=page]:border-tx',
+              id === 'presentation' && 'text-tx3 lg:ml-4')}>{label}</a>)}
         </nav>
-        <button onClick={() => navigate('presentation')} className="hidden min-h-10 shrink-0 rounded-md border border-line px-3 text-sm font-medium hover:bg-surf2 lg:block">Presentation Mode</button>
       </div>
     </header>
-    <main id="content" tabIndex={-1} className="mx-auto max-w-[1280px] px-4 py-8 md:py-12 lg:px-8">
-      <ErrorBoundary key={s.page + revision}>
-        <Suspense fallback={<Empty kind="loading" />}><Page /></Suspense>
+    <main id="content" tabIndex={-1} className="mx-auto max-w-[1264px] px-4 pb-16 pt-8 sm:px-8 sm:pt-9">
+      <ErrorBoundary key={page}>
+        <Suspense fallback={<Empty kind="loading" height={480} />}><Page /></Suspense>
       </ErrorBoundary>
-      {s.page.startsWith('lab') && <nav aria-label="Adjacent experiments" className="mt-14 flex flex-wrap justify-between gap-4 border-t border-line pt-5 text-sm font-semibold text-r56">
-        <a className="py-2 hover:underline" href={'#' + prev[0]}>Previous · {prev[1]}</a>
-        <a className="py-2 hover:underline" href={'#' + next[0]}>Next · {next[1]}</a>
+      {page.startsWith('lab') && <nav aria-label="Adjacent experiments" className="mt-20 flex flex-wrap justify-between gap-4 border-t border-line pt-5">
+        <a className="group py-1" href={'#' + prev[0]}><span className="block text-sm text-tx3">Previous</span><span className="font-serif text-xl group-hover:text-res-dark">{prev[1]}</span></a>
+        <a className="group py-1 text-right" href={'#' + next[0]}><span className="block text-sm text-tx3">Next</span><span className="font-serif text-xl group-hover:text-res-dark">{next[1]}</span></a>
       </nav>}
     </main>
   </>

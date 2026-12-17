@@ -1,85 +1,101 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useState, type PointerEvent } from 'react'
+import { useWidth } from '../../hooks/useWidth'
 import { scaledValue } from '../../lib/data/adapters/experiment'
-import { cn } from '../layout/Panels'
+import { compact, powerOfTen } from '../../lib/format'
+import { ceilToTick, decadeTicks, linearTicks, spread } from '../../lib/scale'
 
-export function useWidth() {
-  const ref = useRef<HTMLDivElement>(null)
-  const [w, setW] = useState(270)
-  useEffect(() => {
-    const ro = new ResizeObserver(([e]) => setW(Math.max(100, Math.floor(e.contentRect.width))))
-    ro.observe(ref.current!)
-    return () => ro.disconnect()
-  }, [])
-  return [ref, w] as const
-}
+export type Series = { id: string; name: string; color: string; ink?: string; dash?: string; xs: number[]; ys: (number | null)[] }
 
-export type Series = { id: string; name: string; color: string; dash?: string; ys: (number | null)[]; xs?: number[] }
-export function LineChart({ series, x0 = 1, x1 = 182, height = 280, log, cursor, onCursor, seps, xLabel, yLabel, yFmt = (v: number) => v.toPrecision(3), markX, zoom = [x0, x1], summary }: { series: Series[]; x0?: number; x1?: number; height?: number; log?: boolean; cursor?: number; onCursor?: (x: number) => void; seps?: number[]; xLabel?: string; yLabel?: string; yFmt?: (v: number) => string; markX?: number[]; zoom?: [number, number]; summary?: string }) {
-  const [ref, W] = useWidth()
+export function LineChart({ series, domain, yDomain, height = 360, log = false, cursor, onCursor, marks = [], xLabel, yLabel, unit = '', format = compact, xFormat = String, summary, fade, xTicks }: {
+  series: Series[]; domain: [number, number]; yDomain?: [number, number]; height?: number; log?: boolean;
+  cursor?: number; onCursor?: (x: number) => void; marks?: { x: number; label: string; short?: string }[];
+  xLabel: string; yLabel: string; unit?: string; format?: (value: number) => string; xFormat?: (value: number) => string; summary: string;
+  /** Draws the part after the cursor faintly, so a replay reveals recorded values and adds none. */
+  fade?: boolean; xTicks?: number[];
+}) {
+  const [ref, width] = useWidth(600)
   const [hover, setHover] = useState<number | null>(null)
-  const m = { l: 68, r: 12, t: 10, b: 34 }
-  const iw = W - m.l - m.r, ih = height - m.t - m.b
-  const xs = (s: Series) => s.xs ?? s.ys.map((_, i) => x0 + i)
-  const f = (v: number | null | undefined) => scaledValue(v, Boolean(log))
-  const all = series.flatMap((s) => s.ys.map(f).filter((v): v is number => v !== null))
-  let lo = Math.min(...all), hi = Math.max(...all)
-  if (!isFinite(lo)) { lo = 0; hi = 1 }
-  const pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad
-  const X = (x: number) => m.l + ((x - zoom[0]) / (zoom[1] - zoom[0] || 1)) * iw
-  const Y = (v: number) => m.t + ih - ((v - lo) / (hi - lo)) * ih
-  const ticks = Array.from({ length: 5 }, (_, i) => lo + ((hi - lo) * i) / 4)
-  const xt = Array.from({ length: 6 }, (_, i) => zoom[0] + ((zoom[1] - zoom[0]) * i) / 5)
-  const positions = [...new Set(series.flatMap(xs))].filter((x) => x >= zoom[0] && x <= zoom[1])
-  const at = (event: MouseEvent<SVGSVGElement>) => {
-    const bounds = event.currentTarget.getBoundingClientRect()
-    const target = zoom[0] + (((event.clientX - bounds.left) * (W / bounds.width) - m.l) / iw) * (zoom[1] - zoom[0])
-    return positions.reduce((nearest, x) => Math.abs(x - target) < Math.abs(nearest - target) ? x : nearest, positions[0] ?? zoom[0])
+  const narrow = width < 560
+  const margin = { left: narrow ? 40 : 52, right: narrow ? 12 : 92, top: 28, bottom: 44 }
+  const inner = { width: width - margin.left - margin.right, height: height - margin.top - margin.bottom }
+  const [x0, x1] = domain
+  const inside = (x: number) => x >= x0 && x <= x1
+  const values = series.flatMap((item) => item.ys.filter((_, index) => inside(item.xs[index])).map((value) => scaledValue(value, log))).filter((value): value is number => value !== null)
+  let [low, high] = yDomain ?? [0, 1]
+  if (!yDomain && values.length) {
+    low = log ? Math.floor(Math.min(...values)) : Math.min(0, ...values)
+    high = log ? Math.ceil(Math.max(...values)) : ceilToTick(Math.max(...values))
+    if (high === low) high = low + 1
+  }
+  const X = (x: number) => margin.left + (x - x0) / (x1 - x0 || 1) * inner.width
+  const Y = (value: number) => margin.top + inner.height * (1 - (value - low) / (high - low))
+  const yTicks = log ? decadeTicks(low, high) : linearTicks(low, high)
+  const ticks = xTicks ?? linearTicks(x0, x1, narrow ? 4 : 8)
+  const positions = [...new Set(series.flatMap((item) => item.xs.filter((x, index) => inside(x) && item.ys[index] !== null)))]
+  const nearest = (event: PointerEvent<SVGSVGElement>) => {
+    const target = x0 + (event.clientX - event.currentTarget.getBoundingClientRect().left - margin.left) / inner.width * (x1 - x0)
+    return positions.reduce((best, x) => Math.abs(x - target) < Math.abs(best - target) ? x : best, positions[0] ?? x0)
   }
   const shown = hover ?? cursor
-  return (
-    <div ref={ref} className="w-full">
-      {yLabel && <p className="mb-1 text-sm font-medium text-tx2">{yLabel}</p>}
-      <svg width={W} height={height} role="img" aria-label={summary ?? yLabel} className="block max-w-full select-none"
-        onMouseMove={(e) => setHover(Math.min(zoom[1], Math.max(zoom[0], at(e))))} onMouseLeave={() => setHover(null)} onClick={(e) => onCursor?.(Math.min(x1, Math.max(x0, at(e))))}>
-        {ticks.map((t, i) => (<g key={i}><line x1={m.l} x2={W - m.r} y1={m.t + ih - ((t - lo) / (hi - lo)) * ih} y2={m.t + ih - ((t - lo) / (hi - lo)) * ih} stroke="#e2e8f0" /><text x={m.l - 6} y={m.t + ih - ((t - lo) / (hi - lo)) * ih + 4} textAnchor="end" fontSize="12" fontFamily="JetBrains Mono" fill="#475569">{log ? '1e' + t.toFixed(1) : yFmt(t)}</text></g>))}
-        {xt.map((t, i) => <text key={i} x={X(t)} y={height - 16} textAnchor="middle" fontSize="12" fontFamily="JetBrains Mono" fill="#475569">{Number(t.toFixed(zoom[1] - zoom[0] < 3 ? 2 : 0))}</text>)}
-        {xLabel && <text x={m.l + iw / 2} y={height - 2} textAnchor="middle" fontSize="12" fill="#64748b">{xLabel}</text>}
-        {seps?.filter((s) => s >= zoom[0] && s <= zoom[1]).map((s) => <line key={s} x1={X(s)} x2={X(s)} y1={m.t} y2={m.t + ih} stroke="#64748b" strokeDasharray="2 4" />)}
-        {markX?.filter((s) => s >= zoom[0] && s <= zoom[1]).map((s) => <g key={s}><line x1={X(s)} x2={X(s)} y1={m.t} y2={m.t + ih} stroke="#92400e" strokeOpacity=".5" strokeDasharray="1 3" /><text x={X(s) + 3} y={m.t + 10} fontSize="10" fill="#92400e" fontFamily="JetBrains Mono">lr÷10</text></g>)}
-        {series.map((s) => {
-          const px = xs(s)
-          let d = '', pen = false
-          s.ys.forEach((v, i) => { if (px[i] < zoom[0] || px[i] > zoom[1]) return; const point = f(v); if (point === null) { pen = false; return } d += `${pen ? 'L' : 'M'}${X(px[i]).toFixed(1)} ${Y(point).toFixed(1)}`; pen = true })
-          return <g key={s.id}>
-            <path d={d} fill="none" stroke={s.color} strokeWidth="2" strokeDasharray={s.dash} strokeLinejoin="round" />
-            {s.ys.map((value, index) => {
-              const point = f(value)
-              if (point === null || px[index] < zoom[0] || px[index] > zoom[1] || f(s.ys[index - 1]) !== null || f(s.ys[index + 1]) !== null) return null
-              return <circle key={px[index]} cx={X(px[index])} cy={Y(point)} r="3" fill={s.color} />
-            })}
-          </g>
-        })}
-        {shown != null && shown >= zoom[0] && shown <= zoom[1] && <line x1={X(shown)} x2={X(shown)} y1={m.t} y2={m.t + ih} stroke="#94a3b8" strokeOpacity=".6" />}
-        {shown != null && series.map((s) => { const i = xs(s).findIndex((x) => x === shown); const point = f(s.ys[i]); return point !== null && shown >= zoom[0] && shown <= zoom[1] ? <circle key={s.id} cx={X(shown)} cy={Y(point)} r="4" fill={s.color} stroke="#0b1120" strokeWidth="2" /> : null })}
-      </svg>
-      {shown != null && (
-        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-tx2">
-          <span className="text-tx3">x = {Number(shown.toPrecision(8))}</span>
-          {series.map((s) => { const i = xs(s).findIndex((x) => x === shown); return <span key={s.id} style={{ color: s.color }}>{s.name}: {i >= 0 ? (s.ys[i] == null ? 'Unavailable' : s.ys[i] === 0 && log ? '0 (outside log scale)' : yFmt(s.ys[i]!)) : '—'}</span> })}
-        </div>
-      )}
-    </div>
-  )
-}
+  const path = (item: Series, test: (x: number) => boolean) => {
+    let pen = false
+    return item.ys.map((value, index) => {
+      const point = scaledValue(value, log)
+      if (point === null || !test(item.xs[index])) { pen = false; return '' }
+      const command = (pen ? 'L' : 'M') + X(item.xs[index]).toFixed(1) + ' ' + Y(point).toFixed(1)
+      pen = true
+      return command
+    }).join('')
+  }
+  const named = series.flatMap((item) => {
+    for (let index = item.ys.length - 1; index >= 0; index--) {
+      const point = scaledValue(item.ys[index], log)
+      if (point !== null && inside(item.xs[index])) return [{ item, y: Y(point) }]
+    }
+    return []
+  })
+  const labelY = spread(named.map(({ y }) => y), 17, margin.top, margin.top + inner.height)
+  const at = (item: Series, x: number) => { const index = item.xs.indexOf(x); return index < 0 ? undefined : item.ys[index] }
 
-export function LegendToggle({ items, visible, toggle }: { items: { id: string; name: string; color: string; dash?: string }[]; visible: Set<string>; toggle: (id: string) => void }) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      {items.map((m) => (
-        <button key={m.id} aria-pressed={visible.has(m.id)} onClick={() => toggle(m.id)} className={cn('flex items-center gap-2 rounded border border-line px-2 py-1 text-xs', !visible.has(m.id) && 'opacity-40')}>
-          <svg width="22" height="6"><line x1="0" x2="22" y1="3" y2="3" stroke={m.color} strokeWidth="2.5" strokeDasharray={m.dash} /></svg>{m.name}
-        </button>
-      ))}
-    </div>
-  )
+  return <div ref={ref} className="w-full">
+    <svg width={width} height={height} role="img" aria-label={summary} className={'block max-w-full select-none' + (onCursor ? ' cursor-pointer' : '')} style={{ touchAction: 'pan-y' }}
+      onPointerMove={(event) => { const x = nearest(event); setHover(x); if (event.buttons === 1) onCursor?.(x) }}
+      onPointerLeave={() => setHover(null)} onPointerDown={(event) => onCursor?.(nearest(event))}>
+      <text x={0} y={14} fontSize="13" fill="var(--color-tx2)">{yLabel}</text>
+      {yTicks.map((tick) => <g key={tick}>
+        <line x1={margin.left} x2={margin.left + inner.width} y1={Y(tick)} y2={Y(tick)} stroke={!log && tick === 0 ? 'var(--color-edge)' : 'var(--color-line)'} />
+        <text x={margin.left - 8} y={Y(tick) + 4} textAnchor="end" fontSize="12" fill="var(--color-tx3)">{log ? powerOfTen(tick) : Number(tick.toPrecision(6)) + unit}</text>
+      </g>)}
+      {ticks.filter(inside).map((tick) => <text key={tick} x={X(tick)} y={height - 24} textAnchor="middle" fontSize="12" fill="var(--color-tx3)">{xFormat(tick)}</text>)}
+      <text x={margin.left + inner.width / 2} y={height - 4} textAnchor="middle" fontSize="13" fill="var(--color-tx2)">{xLabel}</text>
+      {marks.filter((mark) => inside(mark.x)).map((mark) => <g key={mark.x + mark.label}>
+        <line x1={X(mark.x)} x2={X(mark.x)} y1={margin.top} y2={margin.top + inner.height} stroke="var(--color-tx3)" strokeDasharray="2 4" />
+        {mark.label && <text x={X(mark.x) + 5} y={margin.top + 11} fontSize="12" fill="var(--color-tx3)">{narrow ? mark.short ?? mark.label : mark.label}</text>}
+      </g>)}
+      {series.map((item) => <g key={item.id} fill="none" stroke={item.color} strokeWidth="2" strokeLinejoin="round">
+        {fade && cursor !== undefined && <path d={path(item, inside)} strokeOpacity="0.22" strokeDasharray={item.dash} />}
+        <path d={path(item, (x) => inside(x) && (!fade || cursor === undefined || x <= cursor))} strokeDasharray={item.dash} />
+        {positions.length <= 30 && item.ys.map((value, index) => {
+          const point = scaledValue(value, log)
+          return point === null || !inside(item.xs[index]) ? null : <circle key={item.xs[index]} cx={X(item.xs[index])} cy={Y(point)} r="3" fill={item.color} stroke="var(--color-surf)" strokeWidth="1" />
+        })}
+      </g>)}
+      {!narrow && named.map(({ item }, index) => <text key={item.id} x={margin.left + inner.width + 10} y={labelY[index] + 4} fontSize="13" fontWeight="500" fill={item.ink ?? item.color}>{item.name}</text>)}
+      {shown !== undefined && inside(shown) && <g pointerEvents="none">
+        <line x1={X(shown)} x2={X(shown)} y1={margin.top} y2={margin.top + inner.height} stroke="var(--color-tx)" strokeOpacity="0.45" />
+        {series.map((item) => {
+          const point = scaledValue(at(item, shown), log)
+          return point === null ? null : <circle key={item.id} cx={X(shown)} cy={Y(point)} r="5" fill={item.color} stroke="var(--color-surf)" strokeWidth="2" />
+        })}
+      </g>}
+    </svg>
+    {shown !== undefined && <dl className="mt-2 flex min-h-6 flex-wrap gap-x-6 gap-y-1 text-sm">
+      <div className="flex gap-1.5"><dt className="text-tx3">{xLabel}</dt><dd className="font-medium">{xFormat(shown)}</dd></div>
+      {series.map((item) => {
+        const value = at(item, shown)
+        return <div key={item.id} className="flex items-center gap-1.5"><svg width="16" height="6" aria-hidden="true"><line x2="16" y1="3" y2="3" stroke={item.color} strokeWidth="2.5" strokeDasharray={item.dash} /></svg>
+          <dt className="text-tx2">{item.name}</dt><dd className="font-medium" data-testid={item.id + '-value'}>{value == null ? 'not measured' : value === 0 && log ? '0, below a log scale' : format(value)}</dd></div>
+      })}
+    </dl>}
+  </div>
 }

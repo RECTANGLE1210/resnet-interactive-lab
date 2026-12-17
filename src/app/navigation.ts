@@ -5,7 +5,7 @@ export const NAV = [
   ['lab3', 'Loss Landscape'],
   ['lab4', 'Feature Learning'],
   ['method', 'About'],
-  ['presentation', 'Presentation Mode'],
+  ['presentation', 'Presentation'],
 ] as const
 
 export type PageId = (typeof NAV)[number][0]

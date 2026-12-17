@@ -9,11 +9,11 @@ export const kaggleModelIds = {
   res56: 'ResNet56',
 } as const
 
-export const MODELS: Record<ModelId, { name: string; color: string; depth: Depth; skip: boolean; dash?: string }> = {
-  Plain20: { name: 'Plain-20', color: '#EA580C', depth: 20, skip: false, dash: '6 4' },
-  Plain56: { name: 'Plain-56', color: '#C2410C', depth: 56, skip: false },
-  ResNet20: { name: 'ResNet-20', color: '#2563EB', depth: 20, skip: true, dash: '3 3' },
-  ResNet56: { name: 'ResNet-56', color: '#1D4ED8', depth: 56, skip: true, dash: '7 4' },
+export const MODELS: Record<ModelId, { name: string; color: string; ink: string; depth: Depth; skip: boolean; dash?: string }> = {
+  Plain20: { name: 'Plain-20', color: '#C96A3B', ink: '#A34B25', depth: 20, skip: false, dash: '5 4' },
+  Plain56: { name: 'Plain-56', color: '#C96A3B', ink: '#A34B25', depth: 56, skip: false },
+  ResNet20: { name: 'ResNet-20', color: '#326FA8', ink: '#245783', depth: 20, skip: true, dash: '5 4' },
+  ResNet56: { name: 'ResNet-56', color: '#326FA8', ink: '#245783', depth: 56, skip: true },
 }
 
 export function modelOf(skip: boolean, depth: Depth): ModelId {
